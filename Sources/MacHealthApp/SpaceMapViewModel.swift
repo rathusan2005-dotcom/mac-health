@@ -8,6 +8,7 @@ final class SpaceMapViewModel {
     private let scanner = DiskScanner()
     private let trashService = CollectorTrashService()
     private var scanTask: Task<Void, Never>?
+    private var activeScanID = UUID()
 
     var scope: ScanScope = .keyAreas
     var rootNode: DiskNode?
@@ -58,6 +59,8 @@ final class SpaceMapViewModel {
             scope = newScope
         }
         scanTask?.cancel()
+        let scanID = UUID()
+        activeScanID = scanID
         isScanning = true
         progress = nil
         errorMessage = nil
@@ -69,17 +72,20 @@ final class SpaceMapViewModel {
             do {
                 let result = try await scanner.scan(scope: activeScope) { [weak self] update in
                     Task { @MainActor in
-                        self?.progress = update
+                        guard let self, self.activeScanID == scanID else { return }
+                        self.progress = update
                     }
                 }
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, self.activeScanID == scanID else { return }
                 self.rootNode = result.root
                 self.skippedCount = result.skippedCount
                 self.zoomStack = []
                 self.isScanning = false
             } catch is CancellationError {
+                guard self.activeScanID == scanID else { return }
                 self.isScanning = false
             } catch {
+                guard self.activeScanID == scanID else { return }
                 self.errorMessage = error.localizedDescription
                 self.isScanning = false
             }
@@ -87,9 +93,11 @@ final class SpaceMapViewModel {
     }
 
     func cancelScan() {
+        activeScanID = UUID()
         scanTask?.cancel()
         scanTask = nil
         isScanning = false
+        progress = nil
     }
 
     func zoomIn(to node: DiskNode) {
@@ -117,8 +125,8 @@ final class SpaceMapViewModel {
     }
 
     func isStaged(_ url: URL) -> Bool {
-        let target = url.standardizedFileURL
-        return stagedNodes.contains { $0.url.standardizedFileURL == target }
+        let target = url.standardizedFileURL.path
+        return stagedNodes.contains { $0.url.standardizedFileURL.path == target }
     }
 
     func stage(_ node: DiskNode) {
@@ -147,14 +155,14 @@ final class SpaceMapViewModel {
     }
 
     func stageByPath(_ path: String) {
-        let targetURL = URL(fileURLWithPath: path).standardizedFileURL
-        guard let root = rootNode, let match = findNode(url: targetURL, in: root) else { return }
+        let targetPath = URL(fileURLWithPath: path).standardizedFileURL.path
+        guard let root = rootNode, let match = findNode(path: targetPath, in: root) else { return }
         stage(match)
     }
 
     func unstage(_ id: URL) {
-        let target = id.standardizedFileURL
-        stagedNodes.removeAll { $0.url.standardizedFileURL == target }
+        let target = id.standardizedFileURL.path
+        stagedNodes.removeAll { $0.url.standardizedFileURL.path == target }
     }
 
     func clearStaged() {
@@ -170,11 +178,11 @@ final class SpaceMapViewModel {
         let result = await trashService.trash(nodes: itemsToTrash)
 
         if !result.trashedURLs.isEmpty {
-            let trashedSet = Set(result.trashedURLs.map { $0.standardizedFileURL })
-            stagedNodes.removeAll { trashedSet.contains($0.url.standardizedFileURL) }
+            let trashedPaths = Set(result.trashedURLs.map { $0.standardizedFileURL.path })
+            stagedNodes.removeAll { trashedPaths.contains($0.url.standardizedFileURL.path) }
 
             if let root = rootNode {
-                let updatedRoot = DiskTreeMutator.removing(urls: trashedSet, from: root)
+                let updatedRoot = DiskTreeMutator.removing(urls: Set(result.trashedURLs), from: root)
                 self.rootNode = updatedRoot
                 rebuildZoomStack(from: updatedRoot)
             }
@@ -211,12 +219,12 @@ final class SpaceMapViewModel {
         zoomStack = rebuilt
     }
 
-    private func findNode(url: URL, in node: DiskNode) -> DiskNode? {
-        if node.url.standardizedFileURL == url {
+    private func findNode(path: String, in node: DiskNode) -> DiskNode? {
+        if node.url.standardizedFileURL.path == path {
             return node
         }
         for child in node.children {
-            if let found = findNode(url: url, in: child) {
+            if let found = findNode(path: path, in: child) {
                 return found
             }
         }

@@ -46,3 +46,29 @@ import Testing
     #expect(guardRules.isProtected(symlinkURL))
     #expect(guardRules.containsProtectedDescendant(in: downloadsDir) != nil)
 }
+
+@Test func inspectsInsideNestedBundlesAndFailsClosedOnUnreadableSubdirectory() throws {
+    let tempRoot = FileManager.default.temporaryDirectory
+        .appendingPathComponent("mh-vault-bundle-\(UUID().uuidString)", isDirectory: true)
+    let parentWithBundle = tempRoot.appendingPathComponent("Downloads/Tools", isDirectory: true)
+    let nestedBundle = parentWithBundle.appendingPathComponent("Shield.bundle/Contents", isDirectory: true)
+    let parentWithLockedDir = tempRoot.appendingPathComponent("Downloads/LockedParent", isDirectory: true)
+    let unreadableDir = parentWithLockedDir.appendingPathComponent("Secret", isDirectory: true)
+
+    try FileManager.default.createDirectory(at: nestedBundle, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: unreadableDir, withIntermediateDirectories: true)
+    try "#!/bin/sh\n".write(
+        to: nestedBundle.appendingPathComponent("DT.BlockAdobe.sh"),
+        atomically: true,
+        encoding: .utf8
+    )
+    try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: unreadableDir.path)
+    defer {
+        try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: unreadableDir.path)
+        try? FileManager.default.removeItem(at: tempRoot)
+    }
+
+    let guardRules = ProtectedVaultGuard(homeDirectory: tempRoot)
+    #expect(guardRules.containsProtectedDescendant(in: parentWithBundle) != nil)
+    #expect(guardRules.containsProtectedDescendant(in: parentWithLockedDir) != nil)
+}

@@ -20,15 +20,12 @@ struct SunburstView: View {
     let onSelectFolder: (DiskNode) -> Void
     let onZoomOut: () -> Void
 
+    @State private var segments: [SunburstSegment] = []
     @State private var hoveredSegmentID: String?
     @State private var hoveredCenter = false
 
     private let maxDepth = 3
     private let minAngleRadians = 2.5 * (.pi / 180.0)
-
-    private var segments: [SunburstSegment] {
-        buildSegments(from: root)
-    }
 
     private var activeHoveredNode: DiskNode? {
         guard let id = hoveredNodeID else { return nil }
@@ -179,6 +176,14 @@ struct SunburstView: View {
             }
         }
         .frame(minHeight: 340)
+        .onAppear {
+            segments = buildSegments(from: root)
+        }
+        .onChange(of: root) { _, newRoot in
+            segments = buildSegments(from: newRoot)
+            hoveredSegmentID = nil
+            hoveredCenter = false
+        }
     }
 
     private func updateHover(
@@ -213,9 +218,15 @@ struct SunburstView: View {
         let hit = hitTest(point: point, center: center, innerHubRadius: innerHubRadius, ringThickness: ringThickness)
         switch hit {
         case .center:
-            if canZoomOut { onZoomOut() }
+            if canZoomOut {
+                hoveredSegmentID = nil
+                hoveredCenter = false
+                onZoomOut()
+            }
         case .segment(let seg):
             if let node = seg.node, node.isDirectory, !node.isPackage, !node.children.isEmpty {
+                hoveredSegmentID = nil
+                hoveredCenter = false
                 onSelectFolder(node)
             }
         case .none:

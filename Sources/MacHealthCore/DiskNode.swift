@@ -99,12 +99,12 @@ public struct ScanProgress: Sendable, Equatable {
 
 public enum DiskTreeMutator {
     public static func removing(urls: Set<URL>, from root: DiskNode) -> DiskNode? {
-        let normalized = Set(urls.map { $0.standardizedFileURL })
-        return prune(node: root, removing: normalized)
+        let normalizedPaths = Set(urls.map { $0.standardizedFileURL.path })
+        return prune(node: root, removingPaths: normalizedPaths)
     }
 
-    private static func prune(node: DiskNode, removing targets: Set<URL>) -> DiskNode? {
-        if targets.contains(node.url.standardizedFileURL) {
+    private static func prune(node: DiskNode, removingPaths targets: Set<String>) -> DiskNode? {
+        if targets.contains(node.url.standardizedFileURL.path) {
             return nil
         }
         guard node.isDirectory, !node.isPackage, !node.children.isEmpty else {
@@ -112,7 +112,7 @@ public enum DiskTreeMutator {
         }
 
         let surviving = node.children
-            .compactMap { prune(node: $0, removing: targets) }
+            .compactMap { prune(node: $0, removingPaths: targets) }
             .sorted { $0.sizeBytes > $1.sizeBytes }
 
         let totalSize = surviving.reduce(Int64(0)) { $0 + $1.sizeBytes }

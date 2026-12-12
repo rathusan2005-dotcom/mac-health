@@ -96,19 +96,22 @@ public struct CollectorTrashService: Sendable {
         process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         process.arguments = [
             "-e", "on run argv",
-            "-e", "tell application \"Finder\" to delete POSIX file (item 1 of argv)",
+            "-e", "set targetItem to POSIX file (item 1 of argv)",
+            "-e", "tell application \"Finder\" to delete targetItem",
             "-e", "end run",
             "--", url.path,
         ]
+        let outPipe = Pipe()
         let errPipe = Pipe()
+        process.standardOutput = outPipe
         process.standardError = errPipe
-        process.standardOutput = Pipe()
 
         try process.run()
+        _ = outPipe.fileHandleForReading.readDataToEndOfFile()
+        let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
 
         guard process.terminationStatus == 0 else {
-            let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
             let errText = String(data: errData, encoding: .utf8)?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? "Finder failed to move item to Trash."
             if errText.contains("-1743") {

@@ -84,18 +84,26 @@ public struct ProtectedVaultGuard: Sendable {
             return nil
         }
 
+        var unreadableEncountered = false
         guard let enumerator = FileManager.default.enumerator(
             at: canonical,
             includingPropertiesForKeys: [.isSymbolicLinkKey, .isPackageKey],
-            options: [.skipsPackageDescendants]
+            options: [],
+            errorHandler: { _, _ in
+                unreadableEncountered = true
+                return false
+            }
         ) else {
-            return nil
+            return VaultProtectionMatch(reason: "Unable to inspect directory contents safely")
         }
 
         for case let itemURL as URL in enumerator {
             if let match = protectionMatch(for: itemURL) {
                 return match
             }
+        }
+        if unreadableEncountered {
+            return VaultProtectionMatch(reason: "Contains unreadable subfolder that cannot be verified safe")
         }
         return nil
     }

@@ -36,3 +36,22 @@ import Testing
     #expect(updated?.children.last?.sizeBytes == 300)
     #expect(updated?.children.last?.children.count == 1)
 }
+
+@Test func pruningDirectoryWorksRegardlessOfHasDirectoryPathFlag() {
+    let subDirURL = URL(fileURLWithPath: "/tmp/root/sub", isDirectory: true)
+    let nonDirFlaggedURL = URL(fileURLWithPath: "/tmp/root/sub", isDirectory: false)
+    let sub = DiskNode(
+        name: "sub", url: subDirURL,
+        sizeBytes: 1000, isDirectory: true, isPackage: false,
+        isProtected: false, protectionReason: nil, fileCount: 2, children: []
+    )
+    let root = DiskNode(
+        name: "root", url: URL(fileURLWithPath: "/tmp/root", isDirectory: true),
+        sizeBytes: 1000, isDirectory: true, isPackage: false,
+        isProtected: false, protectionReason: nil, fileCount: 2, children: [sub]
+    )
+
+    let updated = DiskTreeMutator.removing(urls: [nonDirFlaggedURL], from: root)
+    #expect(updated?.sizeBytes == 0)
+    #expect(updated?.children.isEmpty == true)
+}
