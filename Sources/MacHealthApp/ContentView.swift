@@ -3,62 +3,76 @@ import SwiftUI
 
 struct ContentView: View {
     @State private var vm = MacHealthViewModel()
+    @State private var selectedTab: AppTab = .overview
+    @Namespace private var tabPillNamespace
 
     var body: some View {
         ZStack {
             LinearGradient(
                 colors: [
                     Color(nsColor: .windowBackgroundColor),
-                    Color.accentColor.opacity(0.05),
+                    selectedTab.ambientTint,
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
             .ignoresSafeArea()
+            .animation(.easeInOut(duration: 0.35), value: selectedTab)
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    headerBar
+            VStack(spacing: 0) {
+                topHeaderBar
+                    .padding(.horizontal, 24)
+                    .padding(.top, 18)
+                    .padding(.bottom, 14)
 
-                    if let banner = vm.statusBanner {
-                        StatusBannerView(message: banner) {
-                            vm.statusBanner = nil
+                Divider().opacity(0.2)
+
+                if selectedTab == .spaceMap {
+                    spaceMapPlaceholder
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 18) {
+                            if let banner = vm.statusBanner {
+                                StatusBannerView(message: banner) {
+                                    vm.statusBanner = nil
+                                }
+                            }
+
+                            if let err = vm.errorMessage {
+                                ErrorBannerView(message: err) {
+                                    vm.errorMessage = nil
+                                }
+                            }
+
+                            if let report = vm.report {
+                                switch selectedTab {
+                                case .overview:
+                                    overviewTab(report: report)
+                                case .smartClean:
+                                    smartCleanTab(report: report)
+                                case .vault:
+                                    vaultTab(report: report)
+                                case .spaceMap:
+                                    EmptyView()
+                                }
+                            } else if vm.isScanning {
+                                VStack(spacing: 14) {
+                                    ProgressView()
+                                        .controlSize(.large)
+                                    Text("Running macOS health audit…")
+                                        .font(.headline)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 360)
+                            }
                         }
-                    }
-
-                    if let err = vm.errorMessage {
-                        ErrorBannerView(message: err) {
-                            vm.errorMessage = nil
-                        }
-                    }
-
-                    if let report = vm.report {
-                        vitalsRow(report: report)
-                        tier1SafeCleanCard(report: report)
-
-                        HStack(alignment: .top, spacing: 16) {
-                            tier2ReviewCard(report: report)
-                                .frame(maxWidth: .infinity)
-                            tier3ProtectedCard(report: report)
-                                .frame(width: 285)
-                        }
-
-                        topMemoryAppsCard(report: report)
-                    } else if vm.isScanning {
-                        VStack(spacing: 14) {
-                            ProgressView()
-                                .controlSize(.large)
-                            Text("Running macOS health audit…")
-                                .font(.headline)
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 360)
+                        .padding(24)
                     }
                 }
-                .padding(24)
             }
         }
-        .frame(minWidth: 840, minHeight: 620)
+        .frame(minWidth: 920, minHeight: 660)
         .task {
             if vm.report == nil {
                 await vm.refreshAll()
@@ -74,43 +88,183 @@ struct ContentView: View {
         }
     }
 
-    private var headerBar: some View {
-        HStack(alignment: .center) {
-            HStack(spacing: 12) {
+    private var topHeaderBar: some View {
+        HStack(alignment: .center, spacing: 16) {
+            HStack(spacing: 11) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color.green.opacity(0.16))
-                        .frame(width: 40, height: 40)
-                    Image(systemName: "heart.text.square.fill")
-                        .font(.system(size: 20))
-                        .foregroundStyle(.green)
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(selectedTab.accent.opacity(0.18))
+                        .frame(width: 36, height: 36)
+                    Image(systemName: selectedTab.icon)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(selectedTab.accent)
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Mac Health")
-                        .font(.title2.weight(.bold))
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                        Text("Mac Health")
+                            .font(.headline.weight(.bold))
+                        Text(APP_VERSION)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(.quaternary.opacity(0.6), in: Capsule())
+                    }
                     if let date = vm.lastScanDate {
-                        Text("Last scanned \(date.formatted(date: .omitted, time: .shortened))")
-                            .font(.caption)
+                        Text("Scanned \(date.formatted(date: .omitted, time: .shortened))")
+                            .font(.caption2)
                             .foregroundStyle(.secondary)
                     } else {
-                        Text("APFS, memory, caches & protected vault")
-                            .font(.caption)
+                        Text("Calm, local-first macOS care")
+                            .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
                 }
             }
 
-            Spacer()
+            Spacer(minLength: 8)
+
+            // Centered Mole-inspired Top Pastel Pill Bar
+            HStack(spacing: 4) {
+                ForEach(AppTab.allCases) { tab in
+                    let isActive = selectedTab == tab
+                    Button {
+                        withAnimation(.spring(response: 0.36, dampingFraction: 0.82)) {
+                            selectedTab = tab
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(tab.accent)
+                                .frame(width: 7, height: 7)
+                                .opacity(isActive ? 1.0 : 0.72)
+                            Text(tab.title)
+                                .font(.callout.weight(isActive ? .semibold : .medium))
+                                .foregroundStyle(isActive ? .primary : .secondary)
+                        }
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 7)
+                        .background {
+                            if isActive {
+                                Capsule()
+                                    .fill(tab.accent.opacity(0.18))
+                                    .overlay(
+                                        Capsule()
+                                            .strokeBorder(tab.accent.opacity(0.35), lineWidth: 1)
+                                    )
+                                    .matchedGeometryEffect(id: "activeTabPill", in: tabPillNamespace)
+                            }
+                        }
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(4)
+            .background(
+                Capsule()
+                    .fill(.ultraThinMaterial)
+                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+            )
+
+            Spacer(minLength: 8)
 
             Button {
                 Task { await vm.refreshAll() }
             } label: {
-                Label(vm.isScanning ? "Scanning…" : "Rescan", systemImage: "arrow.clockwise")
+                Label(vm.isScanning ? "Scanning…" : "Refresh", systemImage: "arrow.clockwise")
+                    .font(.callout.weight(.medium))
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.accentColor)
+            .buttonStyle(.bordered)
+            .tint(selectedTab.accent)
             .disabled(vm.isScanning)
         }
+    }
+
+    private var spaceMapPlaceholder: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "chart.pie.fill")
+                .font(.system(size: 36))
+                .foregroundStyle(AppTab.spaceMap.accent)
+            Text("Space Map Loading…")
+                .font(.headline)
+        }
+    }
+
+    @ViewBuilder
+    private func overviewTab(report: AuditReport) -> some View {
+        let disk = DiskMetrics.parse(apfsData: report.apfsData)
+        let uptime = UptimeMetrics.parse(uptimeRaw: report.uptimeRaw)
+        let headline = disk.usedRatio > 0.85
+            ? "Storage is getting cozy — time for a quick Space Map check."
+            : (uptime.recommendRestart ? "Everything looks healthy, though a quick restart would freshen memory." : "Your Mac is looking healthy and happy.")
+
+        HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(headline)
+                    .font(.title3.weight(.semibold))
+                Text(String(format: "%.1f GB available on Macintosh HD · %@ reclaimable in safe caches", disk.freeGB, vm.cachePreview?.totalFreed ?? "0 B"))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            HStack(spacing: 10) {
+                Button {
+                    withAnimation(.spring(response: 0.36, dampingFraction: 0.82)) {
+                        selectedTab = .spaceMap
+                    }
+                } label: {
+                    Label("Explore Space Map", systemImage: "chart.pie.fill")
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(AppTab.spaceMap.accent)
+
+                Button {
+                    withAnimation(.spring(response: 0.36, dampingFraction: 0.82)) {
+                        selectedTab = .smartClean
+                    }
+                } label: {
+                    Label("Smart Clean", systemImage: "sparkles")
+                }
+                .buttonStyle(.bordered)
+                .tint(AppTab.smartClean.accent)
+            }
+        }
+        .frostedCard(accent: AppTab.overview.accent)
+
+        vitalsRow(report: report)
+        topMemoryAppsCard(report: report)
+    }
+
+    @ViewBuilder
+    private func smartCleanTab(report: AuditReport) -> some View {
+        tier1SafeCleanCard(report: report)
+        tier2ReviewCard(report: report)
+    }
+
+    @ViewBuilder
+    private func vaultTab(report: AuditReport) -> some View {
+        HStack(spacing: 14) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(AppTab.vault.accent.opacity(0.18))
+                    .frame(width: 44, height: 44)
+                Image(systemName: "lock.shield.fill")
+                    .font(.system(size: 21))
+                    .foregroundStyle(AppTab.vault.accent)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Protected Vault")
+                    .font(.title3.weight(.bold))
+                Text("Hard-locked across both Smart Clean and Space Map. These folders can never be staged or trashed.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .frostedCard(accent: AppTab.vault.accent)
+
+        tier3ProtectedCard(report: report)
     }
 
     private func vitalsRow(report: AuditReport) -> some View {
