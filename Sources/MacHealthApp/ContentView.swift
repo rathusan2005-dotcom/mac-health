@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ContentView: View {
     @State private var vm = MacHealthViewModel()
+    @State private var spaceMapVM = SpaceMapViewModel()
     @State private var selectedTab: AppTab = .overview
     @Namespace private var tabPillNamespace
 
@@ -28,8 +29,11 @@ struct ContentView: View {
                 Divider().opacity(0.2)
 
                 if selectedTab == .spaceMap {
-                    spaceMapPlaceholder
+                    SpaceMapView(vm: spaceMapVM)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .onAppear {
+                            spaceMapVM.startScanIfNeeded()
+                        }
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 18) {
@@ -170,24 +174,19 @@ struct ContentView: View {
             Spacer(minLength: 8)
 
             Button {
-                Task { await vm.refreshAll() }
+                if selectedTab == .spaceMap {
+                    spaceMapVM.startScan()
+                } else {
+                    Task { await vm.refreshAll() }
+                }
             } label: {
-                Label(vm.isScanning ? "Scanning…" : "Refresh", systemImage: "arrow.clockwise")
+                let busy = selectedTab == .spaceMap ? spaceMapVM.isScanning : vm.isScanning
+                Label(busy ? "Scanning…" : "Refresh", systemImage: "arrow.clockwise")
                     .font(.callout.weight(.medium))
             }
             .buttonStyle(.bordered)
             .tint(selectedTab.accent)
-            .disabled(vm.isScanning)
-        }
-    }
-
-    private var spaceMapPlaceholder: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "chart.pie.fill")
-                .font(.system(size: 36))
-                .foregroundStyle(AppTab.spaceMap.accent)
-            Text("Space Map Loading…")
-                .font(.headline)
+            .disabled(selectedTab == .spaceMap ? spaceMapVM.isScanning : vm.isScanning)
         }
     }
 
