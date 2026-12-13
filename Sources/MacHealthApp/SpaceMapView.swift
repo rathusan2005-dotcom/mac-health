@@ -4,6 +4,7 @@ import SwiftUI
 
 struct SpaceMapView: View {
     @Bindable var vm: SpaceMapViewModel
+    let onAskAdvisor: (DiskNode) -> Void
     @State private var isDropTargeted = false
     @State private var showStagedPopover = false
 
@@ -261,6 +262,9 @@ struct SpaceMapView: View {
                                         }
                                     }
                                 },
+                                onAskAdvisor: {
+                                    onAskAdvisor(child)
+                                },
                                 onReveal: {
                                     NSWorkspace.shared.activateFileViewerSelecting([child.url])
                                 },
@@ -488,6 +492,7 @@ private struct SpaceMapItemRow: View {
     let isHovered: Bool
     let isStaged: Bool
     let onOpen: () -> Void
+    let onAskAdvisor: () -> Void
     let onReveal: () -> Void
     let onToggleStage: () -> Void
 
@@ -538,6 +543,18 @@ private struct SpaceMapItemRow: View {
                 .font(.caption.weight(.semibold).monospacedDigit())
                 .foregroundStyle(.secondary)
                 .frame(minWidth: 62, alignment: .trailing)
+
+            if !node.isProtected {
+                Button {
+                    onAskAdvisor()
+                } label: {
+                    Image(systemName: "sparkles")
+                        .font(.caption)
+                        .foregroundStyle(AppTab.spaceMap.accent)
+                }
+                .buttonStyle(.plain)
+                .help("Ask Gemini Advisor (Detective Mode)")
+            }
 
             Button {
                 onReveal()

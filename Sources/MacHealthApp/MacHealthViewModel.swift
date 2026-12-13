@@ -2,12 +2,38 @@ import Foundation
 import MacHealthCore
 import Observation
 
+enum DustyAgePreset: Int, CaseIterable, Identifiable {
+    case days30 = 30
+    case days90 = 90
+    case months6 = 180
+
+    var id: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .days30: return "30d"
+        case .days90: return "90d"
+        case .months6: return "6m"
+        }
+    }
+
+    var appDays: Int { rawValue }
+    var downloadDays: Int {
+        switch self {
+        case .days30: return 30
+        case .days90: return 30
+        case .months6: return 90
+        }
+    }
+}
+
 enum CleanupActionSheet: Identifiable {
     case caches(CleanupResponse)
     case snapshots(SnapshotResponse)
     case trash(String)
     case orphans([CleanupItem])
     case downloads([LargeDownload])
+    case dusty([DustyItem])
 
     var id: String {
         switch self {
@@ -16,6 +42,7 @@ enum CleanupActionSheet: Identifiable {
         case .trash: return "trash"
         case .orphans: return "orphans"
         case .downloads: return "downloads"
+        case .dusty: return "dusty"
         }
     }
 }
@@ -24,14 +51,19 @@ enum CleanupActionSheet: Identifiable {
 @Observable
 final class MacHealthViewModel {
     private let runner = MacHealthRunner()
+    private let dustyScanner = DustyItemScanner()
+    private let trashService = CollectorTrashService()
 
     var report: AuditReport?
     var cachePreview: CleanupResponse?
     var orphanPreview: CleanupResponse?
     var snapshotPreview: SnapshotResponse?
+    var dustyReport: DustyReport?
+    var dustyPreset: DustyAgePreset = .days90
 
     var selectedOrphanTargets: Set<String> = []
     var selectedDownloadPaths: Set<String> = []
+    var selectedDustyIDs: Set<String> = []
 
     var isScanning = false
     var isApplying = false
@@ -64,7 +96,40 @@ final class MacHealthViewModel {
         } catch {
             self.errorMessage = error.localizedDescription
         }
+        await refreshDustyItems()
         isScanning = false
+    }
+
+    func refreshDustyItems() async {
+        let preset = dustyPreset
+        let scanner = dustyScanner
+        let result = await Task.detached(priority: .utility) {
+            scanner.scan(appThresholdDays: preset.appDays, downloadThresholdDays: preset.downloadDays)
+        }.value
+        self.dustyReport = result
+        let validIDs = Set((result.unusedApps + result.staleDownloads).map(\.id))
+        self.selectedDustyIDs = self.selectedDustyIDs.intersection(validIDs)
+    }
+
+    func setDustyPreset(_ preset: DustyAgePreset) async {
+        guard dustyPreset != preset else { return }
+        dustyPreset = preset
+        await refreshDustyItems()
+    }
+
+    func toggleDusty(_ id: String) {
+        if selectedDustyIDs.contains(id) {
+            selectedDustyIDs.remove(id)
+        } else {
+            selectedDustyIDs.insert(id)
+        }
+    }
+
+    func openDustySheet() {
+        guard !isApplying, let dusty = dustyReport else { return }
+        let items = (dusty.unusedApps + dusty.staleDownloads).filter { selectedDustyIDs.contains($0.id) }
+        guard !items.isEmpty else { return }
+        self.activeSheet = .dusty(items)
     }
 
     func toggleOrphan(_ name: String) {
@@ -150,6 +215,16 @@ final class MacHealthViewModel {
                 try await runner.deleteDownloads(items.map(\.path))
                 statusBanner = "Moved \(items.count) installer(s) to Trash"
                 selectedDownloadPaths.removeAll()
+            case .dusty(let items):
+                let res = await trashService.trash(nodes: items.map(\.asDiskNode))
+                if !res.trashedURLs.isEmpty {
+                    let count = res.trashedURLs.count
+                    statusBanner = "Moved \(count) dusty item\(count == 1 ? "" : "s") (\(DiskNode.formatBytes(res.reclaimedBytes))) to Trash"
+                }
+                if !res.failures.isEmpty {
+                    errorMessage = res.failures.prefix(2).map { "\($0.url.lastPathComponent): \($0.message)" }.joined(separator: " • ")
+                }
+                selectedDustyIDs.removeAll()
             }
             activeSheet = nil
             shouldRefresh = true

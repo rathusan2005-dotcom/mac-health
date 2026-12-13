@@ -4,6 +4,7 @@ import SwiftUI
 struct ContentView: View {
     @State private var vm = MacHealthViewModel()
     @State private var spaceMapVM = SpaceMapViewModel()
+    @State private var advisorVM = AdvisorViewModel()
     @State private var selectedTab: AppTab = .overview
     @Namespace private var tabPillNamespace
 
@@ -20,63 +21,85 @@ struct ContentView: View {
             .ignoresSafeArea()
             .animation(.easeInOut(duration: 0.35), value: selectedTab)
 
-            VStack(spacing: 0) {
-                topHeaderBar
-                    .padding(.horizontal, 24)
-                    .padding(.top, 18)
-                    .padding(.bottom, 14)
+            HStack(spacing: 0) {
+                VStack(spacing: 0) {
+                    topHeaderBar
+                        .padding(.horizontal, 24)
+                        .padding(.top, 18)
+                        .padding(.bottom, 14)
 
-                Divider().opacity(0.2)
+                    Divider().opacity(0.2)
 
-                if selectedTab == .spaceMap {
-                    SpaceMapView(vm: spaceMapVM)
+                    if selectedTab == .spaceMap {
+                        SpaceMapView(vm: spaceMapVM) { node in
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                                advisorVM.askAbout(node: node, report: vm.report, dustyReport: vm.dustyReport)
+                            }
+                        }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .onAppear {
                             spaceMapVM.startScanIfNeeded()
                         }
-                } else {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 18) {
-                            if let banner = vm.statusBanner {
-                                StatusBannerView(message: banner) {
-                                    vm.statusBanner = nil
+                    } else {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 18) {
+                                if let banner = vm.statusBanner {
+                                    StatusBannerView(message: banner) {
+                                        vm.statusBanner = nil
+                                    }
                                 }
-                            }
 
-                            if let err = vm.errorMessage {
-                                ErrorBannerView(message: err) {
-                                    vm.errorMessage = nil
+                                if let err = vm.errorMessage {
+                                    ErrorBannerView(message: err) {
+                                        vm.errorMessage = nil
+                                    }
                                 }
-                            }
 
-                            if let report = vm.report {
-                                switch selectedTab {
-                                case .overview:
-                                    overviewTab(report: report)
-                                case .smartClean:
-                                    smartCleanTab(report: report)
-                                case .vault:
-                                    vaultTab(report: report)
-                                case .spaceMap:
-                                    EmptyView()
+                                if let report = vm.report {
+                                    switch selectedTab {
+                                    case .overview:
+                                        overviewTab(report: report)
+                                    case .smartClean:
+                                        smartCleanTab(report: report)
+                                    case .vault:
+                                        vaultTab(report: report)
+                                    case .spaceMap:
+                                        EmptyView()
+                                    }
+                                } else if vm.isScanning {
+                                    VStack(spacing: 14) {
+                                        ProgressView()
+                                            .controlSize(.large)
+                                        Text("Running macOS health audit…")
+                                            .font(.headline)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .frame(maxWidth: .infinity, minHeight: 360)
                                 }
-                            } else if vm.isScanning {
-                                VStack(spacing: 14) {
-                                    ProgressView()
-                                        .controlSize(.large)
-                                    Text("Running macOS health audit…")
-                                        .font(.headline)
-                                        .foregroundStyle(.secondary)
-                                }
-                                .frame(maxWidth: .infinity, minHeight: 360)
                             }
+                            .padding(24)
                         }
-                        .padding(24)
                     }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                if advisorVM.isOpen {
+                    AdvisorDrawerView(
+                        vm: advisorVM,
+                        report: vm.report,
+                        dustyReport: vm.dustyReport,
+                        onStagePath: { path in
+                            spaceMapVM.stageByPath(path)
+                        },
+                        onCommandSucceeded: {
+                            Task { await vm.refreshAll() }
+                        }
+                    )
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
         }
-        .frame(minWidth: 920, minHeight: 660)
+        .frame(minWidth: advisorVM.isOpen ? 1120 : 920, minHeight: 660)
         .task {
             if vm.report == nil {
                 await vm.refreshAll()
@@ -173,20 +196,35 @@ struct ContentView: View {
 
             Spacer(minLength: 8)
 
-            Button {
-                if selectedTab == .spaceMap {
-                    spaceMapVM.startScan()
-                } else {
-                    Task { await vm.refreshAll() }
+            HStack(spacing: 8) {
+                Button {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                        advisorVM.toggleDrawer()
+                    }
+                } label: {
+                    Label("Advisor", systemImage: "sparkles")
+                        .font(.callout.weight(.medium))
                 }
-            } label: {
-                let busy = selectedTab == .spaceMap ? spaceMapVM.isScanning : vm.isScanning
-                Label(busy ? "Scanning…" : "Refresh", systemImage: "arrow.clockwise")
-                    .font(.callout.weight(.medium))
+                .buttonStyle(.borderedProminent)
+                .tint(advisorVM.isOpen ? AppTab.spaceMap.accent : AppTab.spaceMap.accent.opacity(0.75))
+                .keyboardShortcut("j", modifiers: .command)
+                .help("Toggle Gemini Advisor (⌘J)")
+
+                Button {
+                    if selectedTab == .spaceMap {
+                        spaceMapVM.startScan()
+                    } else {
+                        Task { await vm.refreshAll() }
+                    }
+                } label: {
+                    let busy = selectedTab == .spaceMap ? spaceMapVM.isScanning : vm.isScanning
+                    Label(busy ? "Scanning…" : "Refresh", systemImage: "arrow.clockwise")
+                        .font(.callout.weight(.medium))
+                }
+                .buttonStyle(.bordered)
+                .tint(selectedTab.accent)
+                .disabled(selectedTab == .spaceMap ? spaceMapVM.isScanning : vm.isScanning)
             }
-            .buttonStyle(.bordered)
-            .tint(selectedTab.accent)
-            .disabled(selectedTab == .spaceMap ? spaceMapVM.isScanning : vm.isScanning)
         }
     }
 
@@ -227,6 +265,16 @@ struct ContentView: View {
                 }
                 .buttonStyle(.bordered)
                 .tint(AppTab.smartClean.accent)
+
+                Button {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                        advisorVM.isOpen = true
+                    }
+                } label: {
+                    Label("Ask Gemini", systemImage: "bubble.left.and.sparkles.fill")
+                }
+                .buttonStyle(.bordered)
+                .tint(AppTab.spaceMap.accent)
             }
         }
         .frostedCard(accent: AppTab.overview.accent)
@@ -239,6 +287,147 @@ struct ContentView: View {
     private func smartCleanTab(report: AuditReport) -> some View {
         tier1SafeCleanCard(report: report)
         tier2ReviewCard(report: report)
+        dustyItemsCard()
+    }
+
+    private func dustyItemsCard() -> some View {
+        let dusty = vm.dustyReport
+        let apps = dusty?.unusedApps ?? []
+        let downloads = dusty?.staleDownloads ?? []
+
+        return GlassCard {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 10) {
+                    Label("Dusty Apps & Stale Downloads", systemImage: "clock.arrow.circlepath")
+                        .font(.headline)
+                        .foregroundStyle(AppTab.spaceMap.accent)
+                    Spacer()
+
+                    // Threshold preset pill (30d / 90d / 6m)
+                    HStack(spacing: 2) {
+                        ForEach(DustyAgePreset.allCases) { preset in
+                            let active = vm.dustyPreset == preset
+                            Button {
+                                Task { await vm.setDustyPreset(preset) }
+                            } label: {
+                                Text(preset.title)
+                                    .font(.caption2.weight(active ? .semibold : .medium))
+                                    .foregroundStyle(active ? .primary : .secondary)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(
+                                        Capsule().fill(active ? AppTab.spaceMap.accent.opacity(0.22) : Color.clear)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(2)
+                    .background(Capsule().fill(Color.primary.opacity(0.06)))
+
+                    if !vm.selectedDustyIDs.isEmpty {
+                        Button("Trash Selected (\(vm.selectedDustyIDs.count))…") {
+                            vm.openDustySheet()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(AppTab.vault.accent)
+                        .controlSize(.small)
+                        .disabled(vm.isApplying)
+                    }
+                }
+
+                Divider().opacity(0.35)
+
+                // Unused Apps
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("Unused Apps in /Applications (\(apps.count) · \(vm.dustyPreset.appDays)d+ or never opened)")
+                            .font(.subheadline.weight(.semibold))
+                        Spacer()
+                        if !apps.isEmpty {
+                            Text(DiskNode.formatBytes(dusty?.totalUnusedAppsBytes ?? 0))
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
+                    if apps.isEmpty {
+                        Text("No unused apps older than \(vm.dustyPreset.appDays) days.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(apps.prefix(15)) { item in
+                            dustyRow(item)
+                        }
+                    }
+                }
+
+                Divider().opacity(0.25)
+
+                // Stale Downloads (no size minimum)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("Stale Downloads in ~/Downloads (\(downloads.count) · \(vm.dustyPreset.downloadDays)d+ untouched)")
+                            .font(.subheadline.weight(.semibold))
+                        Spacer()
+                        if !downloads.isEmpty {
+                            Text(DiskNode.formatBytes(dusty?.totalStaleDownloadsBytes ?? 0))
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
+                    if downloads.isEmpty {
+                        Text("No stale items in ~/Downloads older than \(vm.dustyPreset.downloadDays) days.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(downloads.prefix(20)) { item in
+                            dustyRow(item)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func dustyRow(_ item: DustyItem) -> some View {
+        HStack(spacing: 8) {
+            Toggle(isOn: Binding(
+                get: { vm.selectedDustyIDs.contains(item.id) },
+                set: { _ in vm.toggleDusty(item.id) }
+            )) {
+                HStack(spacing: 8) {
+                    Text(item.name)
+                        .font(.callout)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Text(item.ageDescription)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Color.primary.opacity(0.06)))
+                    Spacer()
+                    Text(item.sizeHuman)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .toggleStyle(.checkbox)
+
+            Button {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                    advisorVM.askAbout(node: item.asDiskNode, report: vm.report, dustyReport: vm.dustyReport)
+                }
+            } label: {
+                Image(systemName: "sparkles")
+                    .font(.caption)
+                    .foregroundStyle(AppTab.spaceMap.accent)
+            }
+            .buttonStyle(.plain)
+            .help("Ask Gemini Advisor (Detective Mode)")
+        }
     }
 
     @ViewBuilder
@@ -730,6 +919,7 @@ private struct ConfirmationSheet: View {
         case .trash(let size): return "Empty Finder Trash (\(size))"
         case .orphans(let items): return "Remove \(items.count) Orphaned Folder(s)"
         case .downloads(let items): return "Move \(items.count) Installer(s) to Trash"
+        case .dusty(let items): return "Move \(items.count) Dusty Item(s) to Trash"
         }
     }
 
@@ -740,6 +930,7 @@ private struct ConfirmationSheet: View {
         case .trash: return "Finder will permanently empty everything currently in Trash."
         case .orphans: return "These selected Application Support leftovers will be removed:"
         case .downloads: return "These selected installers in ~/Downloads will be moved to Trash:"
+        case .dusty: return "These unused apps or stale downloads will be moved to macOS Trash (admin apps will prompt for Touch ID via Finder):"
         }
     }
 
@@ -750,6 +941,7 @@ private struct ConfirmationSheet: View {
         case .trash: return "Empty Trash"
         case .orphans: return "Remove Selected"
         case .downloads: return "Move to Trash"
+        case .dusty: return "Move to Trash"
         }
     }
 
@@ -760,6 +952,7 @@ private struct ConfirmationSheet: View {
         case .trash(let size): return [("~/.Trash", size)]
         case .orphans(let items): return items.map { ($0.displayName, $0.freed) }
         case .downloads(let items): return items.map { ($0.fileName, $0.size) }
+        case .dusty(let items): return items.map { ($0.name, "\($0.sizeHuman) · \($0.ageDescription)") }
         }
     }
 }

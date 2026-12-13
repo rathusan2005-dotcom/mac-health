@@ -155,9 +155,37 @@ final class SpaceMapViewModel {
     }
 
     func stageByPath(_ path: String) {
-        let targetPath = URL(fileURLWithPath: path).standardizedFileURL.path
-        guard let root = rootNode, let match = findNode(path: targetPath, in: root) else { return }
-        stage(match)
+        let expanded = (path as NSString).expandingTildeInPath
+        let targetURL = URL(fileURLWithPath: expanded).standardizedFileURL
+        let targetPath = targetURL.path
+        if let root = rootNode, let match = findNode(path: targetPath, in: root) {
+            stage(match)
+            return
+        }
+        // Fallback for Guided Actions pointing to a path outside the currently scanned Space Map root
+        let vaultGuard = ProtectedVaultGuard()
+        if let match = vaultGuard.protectionMatch(for: targetURL) ?? vaultGuard.containsProtectedDescendant(in: targetURL) {
+            errorMessage = "Protected Vault: \(match.reason) cannot be staged."
+            return
+        }
+        guard FileManager.default.fileExists(atPath: targetPath) else {
+            errorMessage = "Path no longer exists: \(targetURL.lastPathComponent)"
+            return
+        }
+        let vals = try? targetURL.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .totalFileAllocatedSizeKey, .fileSizeKey])
+        let size = Int64(vals?.totalFileAllocatedSize ?? vals?.fileSize ?? 0)
+        let node = DiskNode(
+            name: targetURL.lastPathComponent,
+            url: targetURL,
+            sizeBytes: size,
+            isDirectory: vals?.isDirectory ?? false,
+            isPackage: vals?.isPackage ?? false,
+            isProtected: false,
+            protectionReason: nil,
+            fileCount: 1,
+            children: []
+        )
+        stage(node)
     }
 
     func unstage(_ id: URL) {
