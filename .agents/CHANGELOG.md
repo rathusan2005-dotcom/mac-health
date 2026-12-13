@@ -2,6 +2,14 @@
 
 ## 🏆 Official Stable Releases
 
+### 📱 Mac Health v1.1.0 — Space Map Attach-to-Advisor & Context Menus — *2026-12-13*
+
+One-click Quick Ask (✨) is great when you just want a fast verdict on a mystery folder, but often you already know what you want to ask—like whether a 14 GB cache is tied to a specific project or if an old app left background daemons behind. Mac Health v1.1.0 adds direct **Attach to Advisor** controls across Space Map rows, Sunburst slices, and Dusty Apps so the Advisor drawer locks onto your exact file or folder in Detective Mode and focuses the prompt box for your own custom question.
+
+- ✨ **Attach to Advisor & Right-Click Context Menus**: Added dedicated `Attach to Advisor` (`+` bubble) buttons alongside 1-click Quick Ask (✨) on Space Map rows and Dusty items, plus right-click context menus on both **Sunburst slices** and **Space Map rows** (`Attach to Advisor`, `Quick Ask Advisor`, `Stage in Collector`, `Reveal in Finder`).
+- 🎨 **Smooth Chat Focus & Streaming Polish**: Attaching a folder automatically focuses the Advisor prompt box with a contextual placeholder (`Ask about <name>…`), hides partial `<guided` tags mid-stream, and auto-closes the Collector staged popover when emptied.
+- ⚙️ **Under the Hood**: Hardened `ConfirmationSheet` row identity and `.interactiveDismissDisabled` during active cleans, preserved failed Dusty selections on partial Trash errors, refreshed Space Map automatically after approved Guided Commands succeed, and replaced the hardcoded `"Macintosh HD"` label with the live macOS boot volume name.
+
 ### 📱 Mac Health v1.0.0 — Native SwiftUI Dashboard, Space Map & Gemini Advisor — *2026-12-13*
 
 Running terminal health scripts works in a pinch, but keeping a Mac lean shouldn't mean memorizing CLI flags, guessing what mystery folders inside `~/Library` belong to, or squinting at raw terminal tables every time storage runs tight. Mac Health v1.0.0 brings the entire `mac-health` workflow into a calm, local-first native macOS SwiftUI desktop app (`~/Applications/Mac Health.app`) built around a strict 3-tier safety model, visual disk exploration, and a read-only Gemini Advisor powered by your existing Google AI Pro subscription.

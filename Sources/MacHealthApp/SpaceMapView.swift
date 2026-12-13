@@ -4,6 +4,7 @@ import SwiftUI
 
 struct SpaceMapView: View {
     @Bindable var vm: SpaceMapViewModel
+    let onAttachAdvisor: (DiskNode) -> Void
     let onAskAdvisor: (DiskNode) -> Void
     @State private var isDropTargeted = false
     @State private var showStagedPopover = false
@@ -75,6 +76,11 @@ struct SpaceMapView: View {
                                 withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
                                     vm.zoomOut()
                                 }
+                            },
+                            onAttachAdvisor: onAttachAdvisor,
+                            onQuickAskAdvisor: onAskAdvisor,
+                            onStageNode: { node in
+                                vm.stage(node)
                             }
                         )
 
@@ -88,7 +94,7 @@ struct SpaceMapView: View {
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Text("Click slice to zoom · Drag rows to bin")
+                            Text("Click slice to zoom · Right-click for Advisor · Drag rows to bin")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
@@ -110,6 +116,11 @@ struct SpaceMapView: View {
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 16)
+        .onChange(of: vm.stagedNodes.isEmpty) { _, isEmpty in
+            if isEmpty {
+                showStagedPopover = false
+            }
+        }
         .sheet(isPresented: $vm.showCollectorSheet) {
             CollectorConfirmationSheet(
                 nodes: vm.stagedNodes,
@@ -261,6 +272,9 @@ struct SpaceMapView: View {
                                             vm.zoomIn(to: child)
                                         }
                                     }
+                                },
+                                onAttachAdvisor: {
+                                    onAttachAdvisor(child)
                                 },
                                 onAskAdvisor: {
                                     onAskAdvisor(child)
@@ -462,10 +476,13 @@ struct SpaceMapView: View {
                 )
         )
         .dropDestination(for: String.self) { items, _ in
+            var stagedAny = false
             for path in items {
-                vm.stageByPath(path)
+                if vm.stageByPath(path) == nil {
+                    stagedAny = true
+                }
             }
-            return !items.isEmpty
+            return stagedAny
         } isTargeted: { targeted in
             withAnimation(.easeInOut(duration: 0.15)) {
                 isDropTargeted = targeted
@@ -492,6 +509,7 @@ private struct SpaceMapItemRow: View {
     let isHovered: Bool
     let isStaged: Bool
     let onOpen: () -> Void
+    let onAttachAdvisor: () -> Void
     let onAskAdvisor: () -> Void
     let onReveal: () -> Void
     let onToggleStage: () -> Void
@@ -546,6 +564,16 @@ private struct SpaceMapItemRow: View {
 
             if !node.isProtected {
                 Button {
+                    onAttachAdvisor()
+                } label: {
+                    Image(systemName: "plus.bubble")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Attach to Advisor (ask your own question)")
+
+                Button {
                     onAskAdvisor()
                 } label: {
                     Image(systemName: "sparkles")
@@ -553,7 +581,7 @@ private struct SpaceMapItemRow: View {
                         .foregroundStyle(AppTab.spaceMap.accent)
                 }
                 .buttonStyle(.plain)
-                .help("Ask Gemini Advisor (Detective Mode)")
+                .help("Quick Ask Gemini Advisor (Detective Mode)")
             }
 
             Button {
@@ -596,6 +624,31 @@ private struct SpaceMapItemRow: View {
         .contentShape(Rectangle())
         .onTapGesture {
             if canDrillIn { onOpen() }
+        }
+        .contextMenu {
+            if !node.isProtected {
+                Button {
+                    onAttachAdvisor()
+                } label: {
+                    Label("Attach to Advisor", systemImage: "plus.bubble")
+                }
+                Button {
+                    onAskAdvisor()
+                } label: {
+                    Label("Quick Ask Advisor", systemImage: "sparkles")
+                }
+                Button {
+                    onToggleStage()
+                } label: {
+                    Label(isStaged ? "Remove from Collector" : "Stage in Collector", systemImage: isStaged ? "minus.circle" : "plus.circle")
+                }
+                Divider()
+            }
+            Button {
+                onReveal()
+            } label: {
+                Label("Reveal in Finder", systemImage: "folder")
+            }
         }
 
         if node.isProtected {

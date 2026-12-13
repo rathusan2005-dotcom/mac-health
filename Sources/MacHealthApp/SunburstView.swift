@@ -19,6 +19,9 @@ struct SunburstView: View {
     @Binding var hoveredNodeID: URL?
     let onSelectFolder: (DiskNode) -> Void
     let onZoomOut: () -> Void
+    let onAttachAdvisor: (DiskNode) -> Void
+    let onQuickAskAdvisor: (DiskNode) -> Void
+    let onStageNode: (DiskNode) -> Void
 
     @State private var segments: [SunburstSegment] = []
     @State private var hoveredSegmentID: String?
@@ -115,6 +118,35 @@ struct SunburstView: View {
                         )
                     }
                 )
+                .contextMenu {
+                    if let target = activeHoveredNode {
+                        Text("\(target.name) (\(target.sizeHuman))")
+                        Divider()
+                        if !target.isProtected {
+                            Button {
+                                onAttachAdvisor(target)
+                            } label: {
+                                Label("Attach to Advisor", systemImage: "plus.bubble")
+                            }
+                            Button {
+                                onQuickAskAdvisor(target)
+                            } label: {
+                                Label("Quick Ask Advisor", systemImage: "sparkles")
+                            }
+                            Button {
+                                onStageNode(target)
+                            } label: {
+                                Label("Stage in Collector", systemImage: "plus.circle")
+                            }
+                            Divider()
+                        }
+                        Button {
+                            NSWorkspace.shared.activateFileViewerSelecting([target.url])
+                        } label: {
+                            Label("Reveal in Finder", systemImage: "folder")
+                        }
+                    }
+                }
 
                 // Center Hub
                 VStack(spacing: 3) {

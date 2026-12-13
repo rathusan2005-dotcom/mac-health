@@ -31,11 +31,19 @@ struct ContentView: View {
                     Divider().opacity(0.2)
 
                     if selectedTab == .spaceMap {
-                        SpaceMapView(vm: spaceMapVM) { node in
-                            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                                advisorVM.askAbout(node: node, report: vm.report, dustyReport: vm.dustyReport)
+                        SpaceMapView(
+                            vm: spaceMapVM,
+                            onAttachAdvisor: { node in
+                                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                                    advisorVM.attach(node)
+                                }
+                            },
+                            onAskAdvisor: { node in
+                                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                                    advisorVM.askAbout(node: node, report: vm.report, dustyReport: vm.dustyReport)
+                                }
                             }
-                        }
+                        )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .onAppear {
                             spaceMapVM.startScanIfNeeded()
@@ -93,6 +101,9 @@ struct ContentView: View {
                         },
                         onCommandSucceeded: {
                             Task { await vm.refreshAll() }
+                            if spaceMapVM.rootNode != nil && !spaceMapVM.isScanning {
+                                spaceMapVM.startScan()
+                            }
                         }
                     )
                     .transition(.move(edge: .trailing).combined(with: .opacity))
@@ -112,6 +123,7 @@ struct ContentView: View {
                 onCancel: { vm.activeSheet = nil },
                 onConfirm: { Task { await vm.confirmActiveSheet() } }
             )
+            .interactiveDismissDisabled(vm.isApplying)
         }
     }
 
@@ -232,6 +244,7 @@ struct ContentView: View {
     private func overviewTab(report: AuditReport) -> some View {
         let disk = DiskMetrics.parse(apfsData: report.apfsData)
         let uptime = UptimeMetrics.parse(uptimeRaw: report.uptimeRaw)
+        let volumeName = FileManager.default.displayName(atPath: "/")
         let headline = disk.usedRatio > 0.85
             ? "Storage is getting cozy — time for a quick Space Map check."
             : (uptime.recommendRestart ? "Everything looks healthy, though a quick restart would freshen memory." : "Your Mac is looking healthy and happy.")
@@ -240,7 +253,7 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(headline)
                     .font(.title3.weight(.semibold))
-                Text(String(format: "%.1f GB available on Macintosh HD · %@ reclaimable in safe caches", disk.freeGB, vm.cachePreview?.totalFreed ?? "0 B"))
+                Text(String(format: "%.1f GB available on %@ · %@ reclaimable in safe caches", disk.freeGB, volumeName, vm.cachePreview?.totalFreed ?? "0 B"))
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -418,6 +431,18 @@ struct ContentView: View {
 
             Button {
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                    advisorVM.attach(item.asDiskNode)
+                }
+            } label: {
+                Image(systemName: "plus.bubble")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .help("Attach to Advisor (ask your own question)")
+
+            Button {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
                     advisorVM.askAbout(node: item.asDiskNode, report: vm.report, dustyReport: vm.dustyReport)
                 }
             } label: {
@@ -426,7 +451,7 @@ struct ContentView: View {
                     .foregroundStyle(AppTab.spaceMap.accent)
             }
             .buttonStyle(.plain)
-            .help("Ask Gemini Advisor (Detective Mode)")
+            .help("Quick Ask Gemini Advisor (Detective Mode)")
         }
     }
 
@@ -881,13 +906,13 @@ private struct ConfirmationSheet: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {
-                    ForEach(rows, id: \.0) { label, size in
+                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                         HStack {
-                            Text(label)
+                            Text(row.0)
                                 .font(.callout)
                                 .lineLimit(1)
                             Spacer()
-                            Text(size)
+                            Text(row.1)
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }

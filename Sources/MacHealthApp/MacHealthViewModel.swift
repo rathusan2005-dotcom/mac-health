@@ -231,11 +231,12 @@ final class MacHealthViewModel {
                 if !res.trashedURLs.isEmpty {
                     let count = res.trashedURLs.count
                     statusBanner = "Moved \(count) dusty item\(count == 1 ? "" : "s") (\(DiskNode.formatBytes(res.reclaimedBytes))) to Trash"
+                    let trashedPaths = Set(res.trashedURLs.map { $0.standardizedFileURL.path })
+                    selectedDustyIDs.subtract(trashedPaths)
                 }
                 if !res.failures.isEmpty {
                     errorMessage = res.failures.prefix(2).map { "\($0.url.lastPathComponent): \($0.message)" }.joined(separator: " • ")
                 }
-                selectedDustyIDs.removeAll()
             }
             activeSheet = nil
             shouldRefresh = true

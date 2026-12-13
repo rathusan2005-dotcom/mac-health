@@ -8,6 +8,7 @@ struct AdvisorDrawerView: View {
     let dustyReport: DustyReport?
     let onStagePath: (String) -> String?
     let onCommandSucceeded: () -> Void
+    @FocusState private var isInputFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -99,6 +100,9 @@ struct AdvisorDrawerView: View {
 
             inputBar
                 .padding(12)
+        }
+        .onChange(of: vm.inputFocusID) { _, _ in
+            isInputFocused = true
         }
         .frame(width: 390)
         .background(.ultraThinMaterial)
@@ -419,8 +423,15 @@ struct AdvisorDrawerView: View {
 
     private var inputBar: some View {
         HStack(spacing: 8) {
-            TextField("Ask about a file, app, or cleanup…", text: $vm.draftText, axis: .vertical)
-                .textFieldStyle(.plain)
+            TextField(
+                vm.attachedNode != nil
+                    ? "Ask about \(vm.attachedNode!.name)…"
+                    : "Ask about a file, app, or cleanup…",
+                text: $vm.draftText,
+                axis: .vertical
+            )
+            .focused($isInputFocused)
+            .textFieldStyle(.plain)
                 .lineLimit(1...4)
                 .font(.callout)
                 .padding(.horizontal, 10)

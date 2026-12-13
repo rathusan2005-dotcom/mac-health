@@ -58,6 +58,7 @@ final class AdvisorViewModel {
     var messages: [AdvisorMessage] = []
     var draftText = ""
     var attachedNode: DiskNode?
+    var inputFocusID = UUID()
 
     var isSending = false
     var isRunningDetective = false
@@ -103,6 +104,7 @@ final class AdvisorViewModel {
     func attach(_ node: DiskNode) {
         attachedNode = node
         isOpen = true
+        inputFocusID = UUID()
     }
 
     func detachNode() {
@@ -294,7 +296,7 @@ final class AdvisorViewModel {
 
     /// Strips partial `<guided_actions>` tags from live streaming text so raw JSON never flashes in the UI.
     var visibleStreamingText: String {
-        if let range = streamingText.range(of: "<guided_actions") {
+        if let range = streamingText.range(of: "<guided") {
             return String(streamingText[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
         }
         return streamingText
