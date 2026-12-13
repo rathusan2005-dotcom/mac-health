@@ -26,3 +26,19 @@ Every destructive operation in Mac Health is gated by explicit user previews and
 
 ## 🧪 Active Beta & Iterative Updates
 <!-- Ongoing vX.Y.0 BETA N entries (archived here after graduation) -->
+
+### 📱 Mac Health v1.0.0 BETA 2 — Mole Pastel Shell & DaisyDisk Space Map — *2026-12-12*
+
+The initial dashboard made system vitals and Tier 1–3 cleanup safe and visual, but it still felt like a dense vertical stack of developer cards—and it couldn't show *which* specific folders or bundles were actually eating gigabytes of disk space. Beta 2 reframed the app around Mole's clean, pastel-accented calmness and DaisyDisk's interactive visual storage breakdown, giving you a tactile way to drill into Home, `/Applications`, and `/Library` and stage clutter safely into a Trash-backed Collector.
+
+- ✨ **Interactive Space Map & Collector Bin**: Added a parallel native Swift `DiskScanner` (treating `.app`/bundles as opaque leaves and skipping symlinks), a 3-ring interactive `SunburstView` synced with a ranked folder list and clickable breadcrumbs, and a drag-or-click Collector Bin that moves staged items to macOS Trash (with an automatic Finder Touch ID fallback for root-owned items).
+- 🎨 **Mole-Inspired Top Pastel Pill Shell**: Replaced the single-scroll layout with a full-width canvas and four color-accented top tabs (**Overview** mint, **Space Map** lavender, **Smart Clean** sky, **Vault** rose) over subtle tab-tinted frosted surfaces.
+- ⚙️ **Under the Hood**: Introduced a centralized `ProtectedVaultGuard` enforcing hard locks across nested bundles, symlinks, and unreadable subdirectories, plus `DiskTreeMutator` for instant post-trash size recalculation and cached sunburst geometry for smooth hover performance.
+
+### 📱 Mac Health v1.0.0 BETA 1 — Initial Native SwiftUI App from CLI Skill — *2026-12-11*
+
+Running macOS maintenance through a terminal script is fast, but checking APFS snapshots, swap pressure, and stale caches shouldn't require remembering CLI flags or eyeballing raw terminal output every time your Mac feels sluggish. Beta 1 transformed the `mac-health` Python CLI skill into a dedicated, local-first native SwiftUI Dock app (`~/Applications/Mac Health.app`) with mandatory dry-run confirmation sheets before any file is touched.
+
+- ✨ **Live System Vitals & 3-Tier Cleanup**: Built the core vitals row (APFS storage ring gauge, Memory & Swap card, Uptime/Battery/Adobe Shield status, and Top Memory Consumers), Tier 1 Safe Clean (stale caches, APFS local snapshots, Finder Trash), Tier 2 Review (orphaned Application Support and large Downloads checkboxes), and a read-only Tier 3 Protected Vault card (`iMessage`, Game Saves, Voice Memos, Adobe Shield).
+- 🎨 **Native macOS Dashboard**: Shipped a clean hidden-titlebar SwiftUI window with frosted glass cards and explicit preview/confirmation sheets for every cleanup action.
+- ⚙️ **Under the Hood**: Decoupled `MacHealthCore` (`Codable` audit models, APFS/uptime/swap parsers, async `MacHealthRunner`), added Swift Testing coverage (`MacHealthCoreTests`), and wired `scripts/package-app.sh` to build and sign `~/Applications/Mac Health.app`.
