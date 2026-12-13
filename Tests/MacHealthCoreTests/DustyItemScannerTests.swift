@@ -8,13 +8,16 @@ import Testing
     let appsDir = root.appendingPathComponent("Applications", isDirectory: true)
     let downloadsDir = root.appendingPathComponent("Downloads", isDirectory: true)
     let oldApp = appsDir.appendingPathComponent("OldApp.app/Contents/MacOS", isDirectory: true)
+    let shieldedApp = appsDir.appendingPathComponent("ShieldedApp.app/Contents/Resources", isDirectory: true)
     let freshApp = appsDir.appendingPathComponent("FreshApp.app/Contents/MacOS", isDirectory: true)
     try FileManager.default.createDirectory(at: oldApp, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: shieldedApp, withIntermediateDirectories: true)
     try FileManager.default.createDirectory(at: freshApp, withIntermediateDirectories: true)
     try FileManager.default.createDirectory(at: downloadsDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
 
     try Data(repeating: 1, count: 16384).write(to: oldApp.appendingPathComponent("OldApp"))
+    try "#!/bin/sh\n".write(to: shieldedApp.appendingPathComponent("DT.BlockAdobe.sh"), atomically: true, encoding: .utf8)
     try Data(repeating: 2, count: 8192).write(to: freshApp.appendingPathComponent("FreshApp"))
 
     // Small stale download (only 512 bytes — must still be included since there is NO 100MB floor!)
@@ -32,6 +35,7 @@ import Testing
 
     let fakeDates: [String: Date] = [
         appsDir.appendingPathComponent("OldApp.app").standardizedFileURL.path: daysAgo120,
+        appsDir.appendingPathComponent("ShieldedApp.app").standardizedFileURL.path: daysAgo120,
         appsDir.appendingPathComponent("FreshApp.app").standardizedFileURL.path: daysAgo5,
         smallOldDownload.standardizedFileURL.path: daysAgo45,
         freshDownload.standardizedFileURL.path: daysAgo5,

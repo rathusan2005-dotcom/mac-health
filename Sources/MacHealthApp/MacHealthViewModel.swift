@@ -53,6 +53,8 @@ final class MacHealthViewModel {
     private let runner = MacHealthRunner()
     private let dustyScanner = DustyItemScanner()
     private let trashService = CollectorTrashService()
+    private var dustyScanID = UUID()
+    private var isLoadingPreview = false
 
     var report: AuditReport?
     var cachePreview: CleanupResponse?
@@ -101,11 +103,14 @@ final class MacHealthViewModel {
     }
 
     func refreshDustyItems() async {
+        let scanID = UUID()
+        dustyScanID = scanID
         let preset = dustyPreset
         let scanner = dustyScanner
         let result = await Task.detached(priority: .utility) {
             scanner.scan(appThresholdDays: preset.appDays, downloadThresholdDays: preset.downloadDays)
         }.value
+        guard self.dustyScanID == scanID else { return }
         self.dustyReport = result
         let validIDs = Set((result.unusedApps + result.staleDownloads).map(\.id))
         self.selectedDustyIDs = self.selectedDustyIDs.intersection(validIDs)
@@ -149,9 +154,12 @@ final class MacHealthViewModel {
     }
 
     func openCachesSheet() async {
-        guard !isApplying else { return }
+        guard !isApplying, !isLoadingPreview else { return }
+        isLoadingPreview = true
+        defer { isLoadingPreview = false }
         do {
             let preview = try await runner.previewCaches()
+            guard !isApplying else { return }
             self.cachePreview = preview
             self.activeSheet = .caches(preview)
         } catch {
@@ -160,9 +168,12 @@ final class MacHealthViewModel {
     }
 
     func openSnapshotsSheet() async {
-        guard !isApplying else { return }
+        guard !isApplying, !isLoadingPreview else { return }
+        isLoadingPreview = true
+        defer { isLoadingPreview = false }
         do {
             let preview = try await runner.previewSnapshots()
+            guard !isApplying else { return }
             self.snapshotPreview = preview
             self.activeSheet = .snapshots(preview)
         } catch {

@@ -49,4 +49,17 @@ import Testing
     #expect(!mysteryDossier.isProtectedVault)
     #expect(mysteryDossier.manifestClues.contains { $0.contains("mystery-helper") })
     #expect(mysteryDossier.matchingInstalledApps.contains("MysteryTool.app"))
+
+    // Critical #1: Parent folder containing DT.BlockAdobe.sh must be refused without leaking contents
+    let parentWithShield = root.appendingPathComponent("Downloads/Tools", isDirectory: true)
+    try FileManager.default.createDirectory(at: parentWithShield, withIntermediateDirectories: true)
+    try "#!/bin/sh\n".write(to: parentWithShield.appendingPathComponent("DT.BlockAdobe.sh"), atomically: true, encoding: .utf8)
+    try "{\"name\": \"leaked\"}".write(to: parentWithShield.appendingPathComponent("package.json"), atomically: true, encoding: .utf8)
+    let shieldDossier = detective.inspect(url: parentWithShield)
+    #expect(shieldDossier.isProtectedVault)
+    #expect(shieldDossier.manifestClues.isEmpty)
+    #expect(shieldDossier.childSummary.isEmpty)
+
+    // Important #7: Inspecting directory without knownSizeBytes computes recursive size (> 0 B)
+    #expect(pnpmDossier.sizeHuman != "Zero KB" && pnpmDossier.sizeHuman != "0 bytes")
 }

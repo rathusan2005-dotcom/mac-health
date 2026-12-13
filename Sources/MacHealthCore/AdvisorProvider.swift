@@ -1,8 +1,10 @@
+import Darwin
 import Foundation
 
 public enum AdvisorError: LocalizedError, Sendable {
     case agyNotFound
     case notAuthenticated
+    case timedOut(Int)
     case executionFailed(String)
     case emptyResponse
 
@@ -12,6 +14,8 @@ public enum AdvisorError: LocalizedError, Sendable {
             return "Could not find the `agy` CLI. Install Antigravity CLI or check `~/.local/bin/agy`."
         case .notAuthenticated:
             return "Your `agy` session isn't signed in. Run `agy login` in Terminal, then try again."
+        case .timedOut(let seconds):
+            return "Advisor timed out after \(seconds)s."
         case .executionFailed(let message):
             return message
         case .emptyResponse:
@@ -109,13 +113,16 @@ public struct AgyStreamParser: Sendable {
 public struct AgyCLIProvider: AdvisorProvider {
     private let executablePath: String?
     private let actionParser: GuidedActionParser
+    private let timeoutSeconds: Int
 
     public init(
         executablePath: String? = nil,
-        actionParser: GuidedActionParser = GuidedActionParser()
+        actionParser: GuidedActionParser = GuidedActionParser(),
+        timeoutSeconds: Int = 180
     ) {
         self.executablePath = executablePath
         self.actionParser = actionParser
+        self.timeoutSeconds = timeoutSeconds
     }
 
     public func send(
@@ -145,6 +152,7 @@ public struct AgyCLIProvider: AdvisorProvider {
         process.executableURL = URL(fileURLWithPath: binary)
         process.arguments = args
         process.currentDirectoryURL = FileManager.default.temporaryDirectory
+        process.standardInput = FileHandle.nullDevice
 
         var env = ProcessInfo.processInfo.environment
         let extraPaths = [
@@ -163,140 +171,192 @@ public struct AgyCLIProvider: AdvisorProvider {
         process.standardOutput = stdoutPipe
         process.standardError = stderrPipe
 
-        final class StreamState: @unchecked Sendable {
+        let serialQueue = DispatchQueue(label: "com.rath.MacHealth.agy-stream")
+
+        final class StreamCoordinator: @unchecked Sendable {
             private let lock = NSLock()
-            private var lineBuffer = Data()
-            private var stderrText = ""
-            private var parser = AgyStreamParser()
+            private var started = false
+            private var cancelled = false
+            private var finished = false
+            var lineBuffer = Data()
+            var stderrData = Data()
+            var parser = AgyStreamParser()
 
-            func ingestStdout(_ data: Data, onDelta: (@Sendable (String) -> Void)?) {
-                var emitted: [String] = []
-                lock.lock()
-                lineBuffer.append(data)
-                while let nlIndex = lineBuffer.firstIndex(of: UInt8(ascii: "\n")) {
-                    let lineData = lineBuffer.subdata(in: lineBuffer.startIndex..<nlIndex)
-                    lineBuffer.removeSubrange(lineBuffer.startIndex...nlIndex)
-                    if let line = String(data: lineData, encoding: .utf8),
-                       let delta = parser.consumeLine(line)
-                    {
-                        emitted.append(delta)
-                    }
-                }
-                lock.unlock()
-                for chunk in emitted {
-                    onDelta?(chunk)
-                }
-            }
-
-            func flushStdout(onDelta: (@Sendable (String) -> Void)?) {
-                var emitted: String?
-                lock.lock()
-                if !lineBuffer.isEmpty, let line = String(data: lineBuffer, encoding: .utf8) {
-                    emitted = parser.consumeLine(line)
-                    lineBuffer.removeAll()
-                }
-                lock.unlock()
-                if let emitted {
-                    onDelta?(emitted)
-                }
-            }
-
-            func ingestStderr(_ data: Data) {
-                guard let text = String(data: data, encoding: .utf8) else { return }
-                lock.lock()
-                stderrText += text
-                lock.unlock()
-            }
-
-            func snapshot() -> (parser: AgyStreamParser, stderr: String) {
+            func markStartedIfNotCancelled() -> Bool {
                 lock.lock()
                 defer { lock.unlock() }
-                return (parser, stderrText)
+                if cancelled { return false }
+                started = true
+                return true
+            }
+
+            func markCancelled() -> Bool {
+                lock.lock()
+                defer { lock.unlock() }
+                cancelled = true
+                return started
+            }
+
+            func isCancelled() -> Bool {
+                lock.lock()
+                defer { lock.unlock() }
+                return cancelled
+            }
+
+            func claimCompletion() -> Bool {
+                lock.lock()
+                defer { lock.unlock() }
+                if finished { return false }
+                finished = true
+                return true
             }
         }
 
-        let state = StreamState()
+        let coord = StreamCoordinator()
+
+        let terminateWithKillFallback: @Sendable () -> Void = {
+            guard process.isRunning else { return }
+            let pid = process.processIdentifier
+            process.terminate()
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1.0) {
+                if process.isRunning && pid > 0 {
+                    kill(pid, SIGKILL)
+                }
+            }
+        }
 
         stdoutPipe.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
-            guard !data.isEmpty else { return }
-            state.ingestStdout(data, onDelta: onDelta)
-        }
-        stderrPipe.fileHandleForReading.readabilityHandler = { handle in
-            let data = handle.availableData
-            guard !data.isEmpty else { return }
-            state.ingestStderr(data)
-        }
-
-        let (parsedStream, stderrOutput, exitCode): (AgyStreamParser, String, Int32) = try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                final class Gate: @unchecked Sendable {
-                    private let lock = NSLock()
-                    private var done = false
-                    func claim() -> Bool {
-                        lock.lock()
-                        defer { lock.unlock() }
-                        if done { return false }
-                        done = true
-                        return true
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+                return
+            }
+            serialQueue.async {
+                coord.lineBuffer.append(data)
+                while let nlIndex = coord.lineBuffer.firstIndex(of: UInt8(ascii: "\n")) {
+                    let lineData = coord.lineBuffer.subdata(in: coord.lineBuffer.startIndex..<nlIndex)
+                    coord.lineBuffer.removeSubrange(coord.lineBuffer.startIndex...nlIndex)
+                    if let line = String(data: lineData, encoding: .utf8),
+                       let delta = coord.parser.consumeLine(line)
+                    {
+                        onDelta?(delta)
                     }
                 }
-                let gate = Gate()
+            }
+        }
 
-                process.terminationHandler = { proc in
+        stderrPipe.fileHandleForReading.readabilityHandler = { handle in
+            let data = handle.availableData
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+                return
+            }
+            serialQueue.async {
+                coord.stderrData.append(data)
+            }
+        }
+
+        let timeout = timeoutSeconds
+        let (parsedStream, stderrOutput, exitCode): (AgyStreamParser, String, Int32) = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
+                timer.schedule(deadline: .now() + .seconds(timeout))
+                timer.setEventHandler {
+                    _ = coord.markCancelled()
                     stdoutPipe.fileHandleForReading.readabilityHandler = nil
                     stderrPipe.fileHandleForReading.readabilityHandler = nil
-                    let remOut = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-                    if !remOut.isEmpty { state.ingestStdout(remOut, onDelta: onDelta) }
-                    state.flushStdout(onDelta: onDelta)
-                    let remErr = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-                    if !remErr.isEmpty { state.ingestStderr(remErr) }
-
-                    let snap = state.snapshot()
-                    if gate.claim() {
-                        continuation.resume(returning: (snap.parser, snap.stderr, proc.terminationStatus))
+                    terminateWithKillFallback()
+                    if coord.claimCompletion() {
+                        continuation.resume(throwing: AdvisorError.timedOut(timeout))
                     }
+                }
+                timer.resume()
+
+                process.terminationHandler = { proc in
+                    timer.cancel()
+                    stdoutPipe.fileHandleForReading.readabilityHandler = nil
+                    stderrPipe.fileHandleForReading.readabilityHandler = nil
+
+                    serialQueue.async {
+                        if !coord.lineBuffer.isEmpty, let line = String(data: coord.lineBuffer, encoding: .utf8) {
+                            if let delta = coord.parser.consumeLine(line) {
+                                onDelta?(delta)
+                            }
+                            coord.lineBuffer.removeAll()
+                        }
+                        let stderrText = String(data: coord.stderrData, encoding: .utf8) ?? ""
+                        let parserCopy = coord.parser
+                        guard coord.claimCompletion() else { return }
+                        if coord.isCancelled() {
+                            continuation.resume(throwing: CancellationError())
+                        } else {
+                            continuation.resume(returning: (parserCopy, stderrText, proc.terminationStatus))
+                        }
+                    }
+                }
+
+                guard coord.markStartedIfNotCancelled() else {
+                    timer.cancel()
+                    stdoutPipe.fileHandleForReading.readabilityHandler = nil
+                    stderrPipe.fileHandleForReading.readabilityHandler = nil
+                    if coord.claimCompletion() {
+                        continuation.resume(throwing: CancellationError())
+                    }
+                    return
                 }
 
                 do {
                     try process.run()
                 } catch {
+                    timer.cancel()
                     stdoutPipe.fileHandleForReading.readabilityHandler = nil
                     stderrPipe.fileHandleForReading.readabilityHandler = nil
-                    if gate.claim() {
+                    if coord.claimCompletion() {
                         continuation.resume(throwing: error)
                     }
                 }
             }
         } onCancel: {
-            if process.isRunning {
-                process.terminate()
+            let wasStarted = coord.markCancelled()
+            stdoutPipe.fileHandleForReading.readabilityHandler = nil
+            stderrPipe.fileHandleForReading.readabilityHandler = nil
+            if wasStarted {
+                terminateWithKillFallback()
             }
         }
 
+        try Task.checkCancellation()
+
         if let err = parsedStream.errorMessage {
-            if err.lowercased().contains("login") || err.lowercased().contains("unauthenticated") || err.lowercased().contains("auth") {
+            if Self.isExplicitAuthError(err) {
                 throw AdvisorError.notAuthenticated
             }
             throw AdvisorError.executionFailed(err)
         }
 
-        let rawText = parsedStream.resolvedText
-        if exitCode != 0 && rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let lowerErr = stderrOutput.lowercased()
-            if lowerErr.contains("login") || lowerErr.contains("auth") || lowerErr.contains("not signed in") {
+        if exitCode != 0 && parsedStream.finalResponse == nil {
+            if Self.isExplicitAuthError(stderrOutput) {
                 throw AdvisorError.notAuthenticated
             }
             let detail = stderrOutput.trimmingCharacters(in: .whitespacesAndNewlines)
             throw AdvisorError.executionFailed(detail.isEmpty ? "agy exited with code \(exitCode)." : detail)
         }
 
+        let rawText = parsedStream.resolvedText
         guard !rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw AdvisorError.emptyResponse
         }
 
         let parsed = actionParser.parse(rawText)
         return AdvisorReply(conversationID: parsedStream.conversationID, parsed: parsed)
+    }
+
+    private static func isExplicitAuthError(_ text: String) -> Bool {
+        let lower = text.lowercased()
+        return lower.contains("not signed in")
+            || lower.contains("unauthenticated")
+            || lower.contains("agy login")
+            || lower.contains("please sign in")
     }
 
     private func resolveAgyBinary() -> String? {

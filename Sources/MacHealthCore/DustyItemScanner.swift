@@ -141,6 +141,7 @@ public struct DustyItemScanner: Sendable {
             guard url.pathExtension.lowercased() == "app" else { continue }
             guard !vaultGuard.isProtected(url) else { continue }
             if (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true { continue }
+            if vaultGuard.containsProtectedDescendant(in: url) != nil { continue }
 
             let spotlightDate = lastUsedDateProvider(url)
             let days: Int?

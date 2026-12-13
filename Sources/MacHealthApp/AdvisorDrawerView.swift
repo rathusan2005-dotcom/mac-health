@@ -6,7 +6,7 @@ struct AdvisorDrawerView: View {
     @Bindable var vm: AdvisorViewModel
     let report: AuditReport?
     let dustyReport: DustyReport?
-    let onStagePath: (String) -> Void
+    let onStagePath: (String) -> String?
     let onCommandSucceeded: () -> Void
 
     var body: some View {
@@ -324,8 +324,13 @@ struct AdvisorDrawerView: View {
         Button {
             switch action {
             case .stageInCollector(_, _, let path):
-                onStagePath(path)
-                vm.statusNotice = "Staged \(URL(fileURLWithPath: path).lastPathComponent) in Collector"
+                if let error = onStagePath(path) {
+                    vm.statusNotice = nil
+                    vm.errorMessage = error
+                } else {
+                    vm.errorMessage = nil
+                    vm.statusNotice = "Staged \(URL(fileURLWithPath: path).lastPathComponent) in Collector"
+                }
             case .revealInFinder(_, _, let path):
                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
             case .runCommand(_, let label, let command, let safety):

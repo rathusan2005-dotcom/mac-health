@@ -154,38 +154,93 @@ final class SpaceMapViewModel {
         stagedNodes.append(node)
     }
 
-    func stageByPath(_ path: String) {
+    @discardableResult
+    func stageByPath(_ path: String) -> String? {
         let expanded = (path as NSString).expandingTildeInPath
         let targetURL = URL(fileURLWithPath: expanded).standardizedFileURL
         let targetPath = targetURL.path
         if let root = rootNode, let match = findNode(path: targetPath, in: root) {
+            if match.isProtected {
+                let msg = "Protected Vault: \(match.protectionReason ?? match.name) cannot be staged."
+                errorMessage = msg
+                return msg
+            }
             stage(match)
-            return
+            return nil
         }
         // Fallback for Guided Actions pointing to a path outside the currently scanned Space Map root
         let vaultGuard = ProtectedVaultGuard()
         if let match = vaultGuard.protectionMatch(for: targetURL) ?? vaultGuard.containsProtectedDescendant(in: targetURL) {
-            errorMessage = "Protected Vault: \(match.reason) cannot be staged."
-            return
+            let msg = "Protected Vault: \(match.reason) cannot be staged."
+            errorMessage = msg
+            return msg
         }
         guard FileManager.default.fileExists(atPath: targetPath) else {
-            errorMessage = "Path no longer exists: \(targetURL.lastPathComponent)"
-            return
+            let msg = "Path no longer exists: \(targetURL.lastPathComponent)"
+            errorMessage = msg
+            return msg
         }
         let vals = try? targetURL.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .totalFileAllocatedSizeKey, .fileSizeKey])
-        let size = Int64(vals?.totalFileAllocatedSize ?? vals?.fileSize ?? 0)
+        let isDir = vals?.isDirectory ?? false
+        let isPkg = vals?.isPackage ?? false
+        let initialSize = isDir ? Int64(0) : Int64(vals?.totalFileAllocatedSize ?? vals?.fileSize ?? 0)
         let node = DiskNode(
             name: targetURL.lastPathComponent,
             url: targetURL,
-            sizeBytes: size,
-            isDirectory: vals?.isDirectory ?? false,
-            isPackage: vals?.isPackage ?? false,
+            sizeBytes: initialSize,
+            isDirectory: isDir,
+            isPackage: isPkg,
             isProtected: false,
             protectionReason: nil,
             fileCount: 1,
             children: []
         )
         stage(node)
+
+        if isDir {
+            Task.detached(priority: .utility) {
+                let measured = Self.measureDirectorySize(at: targetURL)
+                await MainActor.run { [weak self] in
+                    guard let self,
+                          let idx = self.stagedNodes.firstIndex(where: { $0.url.standardizedFileURL.path == targetPath })
+                    else { return }
+                    let current = self.stagedNodes[idx]
+                    self.stagedNodes[idx] = DiskNode(
+                        name: current.name,
+                        url: current.url,
+                        sizeBytes: measured,
+                        isDirectory: current.isDirectory,
+                        isPackage: current.isPackage,
+                        isProtected: current.isProtected,
+                        protectionReason: current.protectionReason,
+                        fileCount: current.fileCount,
+                        children: current.children
+                    )
+                }
+            }
+        }
+        return nil
+    }
+
+    private nonisolated static func measureDirectorySize(at url: URL) -> Int64 {
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .totalFileAllocatedSizeKey, .fileSizeKey]
+        guard let enumerator = FileManager.default.enumerator(
+            at: url,
+            includingPropertiesForKeys: Array(keys),
+            options: []
+        ) else { return 0 }
+        var total: Int64 = 0
+        for case let item as URL in enumerator {
+            guard let vals = try? item.resourceValues(forKeys: keys) else { continue }
+            if vals.isSymbolicLink == true {
+                enumerator.skipDescendants()
+                continue
+            }
+            if vals.isDirectory != true {
+                total += Int64(vals.totalFileAllocatedSize ?? vals.fileSize ?? 0)
+            }
+        }
+        return total
     }
 
     func unstage(_ id: URL) {

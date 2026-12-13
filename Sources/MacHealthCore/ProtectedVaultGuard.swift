@@ -14,11 +14,13 @@ public struct ProtectedVaultGuard: Sendable {
         let label: String
     }
 
+    public let homeDirectory: URL
     private let anchoredVaults: [AnchoredVault]
     private let launchDaemonsComponents: [String]
 
     public init(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) {
         let canonicalHome = Self.canonicalURL(homeDirectory)
+        self.homeDirectory = canonicalHome
         let entries: [(String, String)] = [
             ("Library/Messages", "iMessage History"),
             ("Library/Application Support/minecraft", "Game Saves (Minecraft)"),

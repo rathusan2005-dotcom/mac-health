@@ -50,6 +50,7 @@ final class AdvisorViewModel {
     private var activeSendTask: Task<Void, Never>?
     private var activeSendID = UUID()
     private var activeCommandTask: Task<Void, Never>?
+    private var activeCommandID = UUID()
     private var conversationID: String?
 
     var isOpen = false
@@ -141,6 +142,7 @@ final class AdvisorViewModel {
         errorMessage = nil
         statusNotice = nil
         streamingText = ""
+        isRunningDetective = false
         isSending = true
 
         let targetNode = attachedNode
@@ -190,11 +192,12 @@ final class AdvisorViewModel {
                     conversationID: currentConversationID
                 ) { [weak self] delta in
                     Task { @MainActor in
-                        guard let self, self.activeSendID == sendID else { return }
+                        guard let self, self.isSending, self.activeSendID == sendID else { return }
                         self.streamingText += delta
                     }
                 }
                 guard !Task.isCancelled, self.activeSendID == sendID else { return }
+                self.activeSendID = UUID()
                 self.conversationID = reply.conversationID ?? self.conversationID
                 self.streamingText = ""
                 self.isSending = false
@@ -240,6 +243,9 @@ final class AdvisorViewModel {
 
     func runPendingCommand(onSuccess: (@MainActor () -> Void)? = nil) {
         guard let pending = pendingCommand, !isRunningCommand else { return }
+        activeCommandTask?.cancel()
+        let cmdID = UUID()
+        activeCommandID = cmdID
         isRunningCommand = true
         commandOutput = ""
         commandResult = nil
@@ -250,9 +256,12 @@ final class AdvisorViewModel {
             do {
                 let result = try await runner.run(command: pending.command) { [weak self] chunk in
                     Task { @MainActor in
-                        self?.commandOutput += chunk
+                        guard let self, self.isRunningCommand, self.activeCommandID == cmdID else { return }
+                        self.commandOutput += chunk
                     }
                 }
+                guard !Task.isCancelled, self.activeCommandID == cmdID else { return }
+                self.activeCommandID = UUID()
                 self.commandResult = result
                 self.isRunningCommand = false
                 if result.succeeded {
@@ -260,9 +269,11 @@ final class AdvisorViewModel {
                     onSuccess?()
                 }
             } catch is CancellationError {
+                guard self.activeCommandID == cmdID else { return }
                 self.isRunningCommand = false
                 self.commandError = "Command cancelled."
             } catch {
+                guard self.activeCommandID == cmdID else { return }
                 self.isRunningCommand = false
                 self.commandError = error.localizedDescription
             }
@@ -270,6 +281,7 @@ final class AdvisorViewModel {
     }
 
     func cancelRunningCommand() {
+        activeCommandID = UUID()
         activeCommandTask?.cancel()
         activeCommandTask = nil
         isRunningCommand = false
@@ -289,14 +301,41 @@ final class AdvisorViewModel {
     }
 
     private static func extractPathURL(from prompt: String) -> URL? {
-        let tokens = prompt.split(whereSeparator: { $0.isWhitespace || $0 == "\"" || $0 == "'" || $0 == "`" })
-        for tok in tokens {
-            let s = String(tok).trimmingCharacters(in: CharacterSet(charactersIn: "?,.:;()[]"))
-            if s.hasPrefix("~/") || s.hasPrefix("/Users/") || s.hasPrefix("/Library/") || s.hasPrefix("/Applications/") || s.hasPrefix("/opt/") {
-                let expanded = (s as NSString).expandingTildeInPath
-                if FileManager.default.fileExists(atPath: expanded) {
-                    return URL(fileURLWithPath: expanded)
+        let prefixes = ["~/", "/Users/", "/Library/", "/Applications/", "/opt/"]
+
+        // 1. Check quoted paths first (supports spaces inside quotes)
+        let quoteChars: [Character] = ["\"", "'", "`"]
+        for q in quoteChars {
+            let parts = prompt.split(separator: q, omittingEmptySubsequences: false)
+            for idx in stride(from: 1, to: parts.count, by: 2) {
+                let candidate = String(parts[idx]).trimmingCharacters(in: .whitespacesAndNewlines)
+                if prefixes.contains(where: { candidate.hasPrefix($0) }) {
+                    let expanded = (candidate as NSString).expandingTildeInPath
+                    if FileManager.default.fileExists(atPath: expanded) {
+                        return URL(fileURLWithPath: expanded)
+                    }
                 }
+            }
+        }
+
+        // 2. Scan from each known prefix across whitespace-containing segments, trimming trailing words
+        for prefix in prefixes {
+            var searchStart = prompt.startIndex
+            while let range = prompt.range(of: prefix, range: searchStart..<prompt.endIndex) {
+                let rest = String(prompt[range.lowerBound...])
+                    .components(separatedBy: CharacterSet(charactersIn: "\n\r?,;"))
+                    .first ?? ""
+                var words = rest.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
+                while !words.isEmpty {
+                    let joined = words.joined(separator: " ")
+                        .trimmingCharacters(in: CharacterSet(charactersIn: ".,:;()[]\"'`"))
+                    let expanded = (joined as NSString).expandingTildeInPath
+                    if FileManager.default.fileExists(atPath: expanded) {
+                        return URL(fileURLWithPath: expanded)
+                    }
+                    words.removeLast()
+                }
+                searchStart = range.upperBound
             }
         }
         return nil

@@ -84,7 +84,10 @@ public struct PathDetective: Sendable {
         let canonical = url.resolvingSymlinksInPath().standardizedFileURL
 
         // Hard Vault gate: refuse direct vault paths AND folders containing vault items
-        if let match = vaultGuard.protectionMatch(for: url) ?? vaultGuard.protectionMatch(for: canonical) {
+        if let match = vaultGuard.protectionMatch(for: url)
+            ?? vaultGuard.protectionMatch(for: canonical)
+            ?? vaultGuard.containsProtectedDescendant(in: canonical)
+        {
             return ForensicDossier(
                 path: url.path,
                 name: url.lastPathComponent,
@@ -113,7 +116,11 @@ public struct PathDetective: Sendable {
         let vals = try? canonical.resourceValues(forKeys: keys)
         let isDir = vals?.isDirectory ?? false
         let isPkg = vals?.isPackage ?? false
-        let sizeBytes = knownSizeBytes ?? Int64(vals?.totalFileAllocatedSize ?? vals?.fileSize ?? 0)
+        let sizeBytes: Int64 = {
+            if let knownSizeBytes { return knownSizeBytes }
+            if isDir { return computeDirectorySize(at: canonical) }
+            return Int64(vals?.totalFileAllocatedSize ?? vals?.fileSize ?? 0)
+        }()
         let lastUsed = DustyItemScanner.spotlightLastUsedDate(for: canonical)
         let modified = vals?.contentModificationDate
 
@@ -152,6 +159,12 @@ public struct PathDetective: Sendable {
             url.appendingPathComponent("Contents/Info.plist"),
         ]
         for plistURL in plistCandidates where FileManager.default.fileExists(atPath: plistURL.path) {
+            if vaultGuard.isProtected(plistURL) { continue }
+            if let vals = try? plistURL.resourceValues(forKeys: [.isSymbolicLinkKey, .fileSizeKey]),
+               vals.isSymbolicLink == true || (vals.fileSize ?? 0) > 131_072
+            {
+                continue
+            }
             if let data = try? Data(contentsOf: plistURL),
                let dict = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
             {
@@ -173,6 +186,8 @@ public struct PathDetective: Sendable {
         // Check package.json
         let pkgJSON = url.appendingPathComponent("package.json")
         if FileManager.default.fileExists(atPath: pkgJSON.path),
+           !vaultGuard.isProtected(pkgJSON),
+           (try? pkgJSON.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) != true,
            let data = try? Data(contentsOf: pkgJSON),
            data.count <= 65_536,
            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -189,6 +204,33 @@ public struct PathDetective: Sendable {
         }
 
         return clues
+    }
+
+    private func computeDirectorySize(at directory: URL) -> Int64 {
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .totalFileAllocatedSizeKey, .fileSizeKey]
+        guard let enumerator = FileManager.default.enumerator(
+            at: directory,
+            includingPropertiesForKeys: Array(keys),
+            options: []
+        ) else {
+            return 0
+        }
+        var total: Int64 = 0
+        for case let item as URL in enumerator {
+            if vaultGuard.isProtected(item) {
+                enumerator.skipDescendants()
+                continue
+            }
+            guard let vals = try? item.resourceValues(forKeys: keys) else { continue }
+            if vals.isSymbolicLink == true {
+                enumerator.skipDescendants()
+                continue
+            }
+            if vals.isDirectory != true {
+                total += Int64(vals.totalFileAllocatedSize ?? vals.fileSize ?? 0)
+            }
+        }
+        return total
     }
 
     private func buildChildPreview(at root: URL, maxDepth: Int, maxEntries: Int) -> [String] {

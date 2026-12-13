@@ -36,6 +36,27 @@ import Testing
 
     // Chained benign command still cannot get green verifiedSafe badge
     #expect(validator.classify("pnpm store prune && echo done") == .reviewCarefully)
+    // Critical #2: single-& chaining must NOT get verifiedSafe
+    #expect(validator.classify("pnpm store prune & echo done") == .reviewCarefully)
+
+    // Critical #2: obfuscated sudo, Vault ancestors, and /Users/<home> destructive rm must be blocked
+    let mustBlock = [
+        "pnpm store prune & /usr/bin/sudo rm -rf /tmp/x",
+        "echo $(sudo ls)",
+        "pnpm store prune && (sudo rm -rf /)",
+        "rm -rf ~/Library",
+        "rm -rf ~/Library/Application\\ Support",
+        "rm -rf /Users/testuser",
+        "/bin/rm -rf /",
+        "rm -rf ~/Library/'Messages'",
+    ]
+    for cmd in mustBlock {
+        if case .blocked = validator.classify(cmd) {
+            // expected
+        } else {
+            Issue.record("Expected command to be blocked: \(cmd)")
+        }
+    }
 }
 
 @Test func guidedActionParserExtractsValidActionsDropsBlockedAndHandlesMalformedTags() {
@@ -69,4 +90,21 @@ import Testing
     let parsedBroken = parser.parse(broken)
     #expect(parsedBroken.prose == "Here is my answer.")
     #expect(parsedBroken.actions.isEmpty)
+
+    // Important #4: Markdown-fenced JSON + one bad element still preserves valid actions & blocks Vault reveal
+    let fencedReply = """
+    Try pruning pnpm.
+    <guided_actions>
+    ```json
+    [
+      {"type": "run_command", "label": "Prune pnpm", "command": "pnpm store prune"},
+      {"broken": 123},
+      {"type": "reveal_in_finder", "label": "Open Messages", "path": "/Users/testuser/Library/Messages"}
+    ]
+    ```
+    </guided_actions>
+    """
+    let parsedFenced = parser.parse(fencedReply)
+    #expect(parsedFenced.actions.count == 1)
+    #expect(parsedFenced.droppedCount == 2)
 }

@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 public struct CommandExecutionResult: Sendable, Equatable {
@@ -42,57 +43,87 @@ public struct GuidedCommandRunner: Sendable {
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/zsh")
-        // Login shell so Homebrew, pnpm, npm, uv, cargo, etc. are on PATH
         process.arguments = ["-lc", command]
+        process.standardInput = FileHandle.nullDevice
 
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = pipe
 
-        final class OutputBuffer: @unchecked Sendable {
+        let serialQueue = DispatchQueue(label: "com.rath.MacHealth.cmd-runner")
+
+        final class RunCoordinator: @unchecked Sendable {
             private let lock = NSLock()
-            private var text = ""
-            func append(_ chunk: String) {
-                lock.lock()
-                text += chunk
-                lock.unlock()
-            }
-            func snapshot() -> String {
+            private var started = false
+            private var cancelled = false
+            private var finished = false
+            var outputData = Data()
+
+            func markStartedIfNotCancelled() -> Bool {
                 lock.lock()
                 defer { lock.unlock() }
-                return text
+                if cancelled { return false }
+                started = true
+                return true
+            }
+
+            func markCancelled() -> Bool {
+                lock.lock()
+                defer { lock.unlock() }
+                cancelled = true
+                return started
+            }
+
+            func isCancelled() -> Bool {
+                lock.lock()
+                defer { lock.unlock() }
+                return cancelled
+            }
+
+            func claimCompletion() -> Bool {
+                lock.lock()
+                defer { lock.unlock() }
+                if finished { return false }
+                finished = true
+                return true
             }
         }
-        let buffer = OutputBuffer()
+        let coord = RunCoordinator()
+
+        let terminateWithKillFallback: @Sendable () -> Void = {
+            guard process.isRunning else { return }
+            let pid = process.processIdentifier
+            process.terminate()
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1.0) {
+                if process.isRunning && pid > 0 {
+                    kill(pid, SIGKILL)
+                }
+            }
+        }
 
         pipe.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
-            guard !data.isEmpty, let chunk = String(data: data, encoding: .utf8) else { return }
-            buffer.append(chunk)
-            onOutput?(chunk)
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+                return
+            }
+            serialQueue.async {
+                coord.outputData.append(data)
+                if let chunk = String(data: data, encoding: .utf8) {
+                    onOutput?(chunk)
+                }
+            }
         }
 
-        return try await withTaskCancellationHandler {
+        let result: CommandExecutionResult = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                final class CompletionGate: @unchecked Sendable {
-                    private let lock = NSLock()
-                    private var finished = false
-                    func claim() -> Bool {
-                        lock.lock()
-                        defer { lock.unlock() }
-                        if finished { return false }
-                        finished = true
-                        return true
-                    }
-                }
-                let gate = CompletionGate()
-
                 let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
                 timer.schedule(deadline: .now() + .seconds(timeoutSeconds))
                 timer.setEventHandler {
-                    if gate.claim() {
-                        if process.isRunning { process.terminate() }
-                        pipe.fileHandleForReading.readabilityHandler = nil
+                    _ = coord.markCancelled()
+                    pipe.fileHandleForReading.readabilityHandler = nil
+                    terminateWithKillFallback()
+                    if coord.claimCompletion() {
                         continuation.resume(throwing: GuidedCommandError.timedOut(timeoutSeconds))
                     }
                 }
@@ -101,19 +132,29 @@ public struct GuidedCommandRunner: Sendable {
                 process.terminationHandler = { proc in
                     timer.cancel()
                     pipe.fileHandleForReading.readabilityHandler = nil
-                    let trailing = pipe.fileHandleForReading.readDataToEndOfFile()
-                    if !trailing.isEmpty, let str = String(data: trailing, encoding: .utf8) {
-                        buffer.append(str)
-                        onOutput?(str)
-                    }
-                    if gate.claim() {
-                        continuation.resume(
-                            returning: CommandExecutionResult(
-                                exitCode: proc.terminationStatus,
-                                output: buffer.snapshot()
+                    serialQueue.async {
+                        let outputText = String(decoding: coord.outputData, as: UTF8.self)
+                        guard coord.claimCompletion() else { return }
+                        if coord.isCancelled() {
+                            continuation.resume(throwing: CancellationError())
+                        } else {
+                            continuation.resume(
+                                returning: CommandExecutionResult(
+                                    exitCode: proc.terminationStatus,
+                                    output: outputText
+                                )
                             )
-                        )
+                        }
                     }
+                }
+
+                guard coord.markStartedIfNotCancelled() else {
+                    timer.cancel()
+                    pipe.fileHandleForReading.readabilityHandler = nil
+                    if coord.claimCompletion() {
+                        continuation.resume(throwing: CancellationError())
+                    }
+                    return
                 }
 
                 do {
@@ -121,15 +162,20 @@ public struct GuidedCommandRunner: Sendable {
                 } catch {
                     timer.cancel()
                     pipe.fileHandleForReading.readabilityHandler = nil
-                    if gate.claim() {
+                    if coord.claimCompletion() {
                         continuation.resume(throwing: error)
                     }
                 }
             }
         } onCancel: {
-            if process.isRunning {
-                process.terminate()
+            let wasStarted = coord.markCancelled()
+            pipe.fileHandleForReading.readabilityHandler = nil
+            if wasStarted {
+                terminateWithKillFallback()
             }
         }
+
+        try Task.checkCancellation()
+        return result
     }
 }
