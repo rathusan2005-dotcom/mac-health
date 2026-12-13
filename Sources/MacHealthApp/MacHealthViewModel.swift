@@ -84,6 +84,7 @@ final class MacHealthViewModel {
     }
 
     func openCachesSheet() async {
+        guard !isApplying else { return }
         do {
             let preview = try await runner.previewCaches()
             self.cachePreview = preview
@@ -94,6 +95,7 @@ final class MacHealthViewModel {
     }
 
     func openSnapshotsSheet() async {
+        guard !isApplying else { return }
         do {
             let preview = try await runner.previewSnapshots()
             self.snapshotPreview = preview
@@ -104,26 +106,30 @@ final class MacHealthViewModel {
     }
 
     func openTrashSheet() {
+        guard !isApplying else { return }
         let size = report?.trashSizeHuman ?? "0 B"
         self.activeSheet = .trash(size)
     }
 
     func openOrphansSheet() {
+        guard !isApplying else { return }
         let items = (orphanPreview?.items ?? []).filter { selectedOrphanTargets.contains($0.displayName) }
         guard !items.isEmpty else { return }
         self.activeSheet = .orphans(items)
     }
 
     func openDownloadsSheet() {
+        guard !isApplying else { return }
         let items = (report?.downloadsLarge ?? []).filter { selectedDownloadPaths.contains($0.path) }
         guard !items.isEmpty else { return }
         self.activeSheet = .downloads(items)
     }
 
     func confirmActiveSheet() async {
-        guard let sheet = activeSheet else { return }
+        guard let sheet = activeSheet, !isApplying else { return }
         isApplying = true
         errorMessage = nil
+        var shouldRefresh = false
         do {
             switch sheet {
             case .caches:
@@ -146,10 +152,13 @@ final class MacHealthViewModel {
                 selectedDownloadPaths.removeAll()
             }
             activeSheet = nil
-            await refreshAll()
+            shouldRefresh = true
         } catch {
             errorMessage = error.localizedDescription
         }
         isApplying = false
+        if shouldRefresh {
+            await refreshAll()
+        }
     }
 }

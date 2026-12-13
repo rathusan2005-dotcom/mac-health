@@ -373,7 +373,7 @@ struct ContentView: View {
                     title: "Stale Application Caches",
                     detail: cacheCount > 0 ? "\(cacheCount) cache group(s) · \(cacheSize) reclaimable" : "All safe caches are clean",
                     buttonTitle: "Preview & Clean…",
-                    disabled: cacheCount == 0
+                    disabled: cacheCount == 0 || vm.isApplying
                 ) {
                     Task { await vm.openCachesSheet() }
                 }
@@ -382,7 +382,7 @@ struct ContentView: View {
                     title: "Local APFS Time Machine Snapshots",
                     detail: snapCount > 0 ? "\(snapCount) local snapshot(s) holding purgeable space" : "No local snapshots pending",
                     buttonTitle: "Preview & Prune…",
-                    disabled: snapCount == 0
+                    disabled: snapCount == 0 || vm.isApplying
                 ) {
                     Task { await vm.openSnapshotsSheet() }
                 }
@@ -391,7 +391,7 @@ struct ContentView: View {
                     title: "Finder Trash",
                     detail: "Current Trash size: \(report.trashSizeHuman)",
                     buttonTitle: "Empty Trash…",
-                    disabled: report.trashSizeHuman == "0.00 B" || report.trashSizeHuman == "0 B"
+                    disabled: report.trashSizeHuman == "0.00 B" || report.trashSizeHuman == "0 B" || vm.isApplying
                 ) {
                     vm.openTrashSheet()
                 }
@@ -426,6 +426,7 @@ struct ContentView: View {
                             }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
+                            .disabled(vm.isApplying)
                         }
                     }
 
@@ -467,6 +468,7 @@ struct ContentView: View {
                             }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
+                            .disabled(vm.isApplying)
                         }
                     }
 
