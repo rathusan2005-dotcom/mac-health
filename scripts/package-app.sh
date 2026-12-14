@@ -18,6 +18,9 @@ rm -rf "$APP_DIR"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 cp "$BIN_PATH" "$MACOS_DIR/MacHealthApp"
 chmod +x "$MACOS_DIR/MacHealthApp"
+if [ -f "Resources/AppIcon.icns" ]; then
+  cp "Resources/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
+fi
 
 cat > "$CONTENTS_DIR/Info.plist" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -36,6 +39,8 @@ cat > "$CONTENTS_DIR/Info.plist" << EOF
   <string>Mac Health</string>
   <key>CFBundleDisplayName</key>
   <string>Mac Health</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
