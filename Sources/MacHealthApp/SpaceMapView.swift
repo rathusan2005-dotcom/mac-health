@@ -2,12 +2,37 @@ import AppKit
 import MacHealthCore
 import SwiftUI
 
+enum SpaceMapVisualizationMode: String, CaseIterable, Identifiable {
+    case sunburst
+    case treemap
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .sunburst: return "Sunburst"
+        case .treemap: return "Treemap"
+        }
+    }
+}
+
 struct SpaceMapView: View {
+    @Environment(\.colorScheme) private var scheme
     @Bindable var vm: SpaceMapViewModel
     let onAttachAdvisor: (DiskNode) -> Void
     let onAskAdvisor: (DiskNode) -> Void
+
+    @State private var visualizationMode: SpaceMapVisualizationMode = .sunburst
     @State private var isDropTargeted = false
     @State private var showStagedPopover = false
+
+    // Demand-started Collector Bin animations (zero idle loops)
+    @State private var glowSpinAngle: Double = 0
+    @State private var addBurstIntensity: Double = 0
+    @State private var clearSweepAngle: Double = 0
+    @State private var clearBurstIntensity: Double = 0
+    @State private var collectorScale: CGFloat = 1.0
+    @State private var previousStagedCount: Int = 0
 
     var body: some View {
         VStack(spacing: 14) {
@@ -37,7 +62,7 @@ struct SpaceMapView: View {
             if let err = vm.errorMessage {
                 HStack(spacing: 10) {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(MacHealthPalette.coral)
                     Text(err)
                         .font(.callout)
                         .lineLimit(2)
@@ -52,7 +77,7 @@ struct SpaceMapView: View {
                 .padding(.vertical, 9)
                 .background(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color.orange.opacity(0.14))
+                        .fill(MacHealthPalette.coral.opacity(0.14))
                 )
             }
 
@@ -60,53 +85,13 @@ struct SpaceMapView: View {
                 scanningView
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let current = vm.currentNode {
-                HStack(alignment: .top, spacing: 18) {
-                    // Left: DaisyDisk-style Multi-Ring Sunburst
-                    VStack(spacing: 8) {
-                        SunburstView(
-                            root: current,
-                            canZoomOut: vm.canZoomOut,
-                            hoveredNodeID: $vm.hoveredNodeID,
-                            onSelectFolder: { folder in
-                                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                                    vm.zoomIn(to: folder)
-                                }
-                            },
-                            onZoomOut: {
-                                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                                    vm.zoomOut()
-                                }
-                            },
-                            onAttachAdvisor: onAttachAdvisor,
-                            onQuickAskAdvisor: onAskAdvisor,
-                            onStageNode: { node in
-                                vm.stage(node)
-                            }
-                        )
-
-                        HStack {
-                            Text("\(current.fileCount.formatted()) files")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                            if vm.skippedCount > 0 {
-                                Text("· Skipped \(vm.skippedCount) restricted system folder\(vm.skippedCount == 1 ? "" : "s")")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Text("Click slice to zoom · Right-click for Advisor · Drag rows to bin")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .frostedCard(accent: AppTab.spaceMap.accent, padding: 16)
-                    .frame(minWidth: 340, maxWidth: .infinity, maxHeight: .infinity)
-
-                    // Right: Ranked Folder & File Breakdown
-                    rankedListCard(current: current)
-                        .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
+                if visualizationMode == .treemap {
+                    treemapCanvas(current: current)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    sunburstSplitCanvas(current: current)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .frame(maxHeight: .infinity)
             } else {
                 emptyPromptView
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -116,9 +101,21 @@ struct SpaceMapView: View {
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 16)
-        .onChange(of: vm.stagedNodes.isEmpty) { _, isEmpty in
-            if isEmpty {
+        .onAppear {
+            previousStagedCount = vm.stagedNodes.count
+        }
+        .onChange(of: vm.stagedNodes.count) { _, newCount in
+            let oldCount = previousStagedCount
+            previousStagedCount = newCount
+
+            if newCount == 0 {
                 showStagedPopover = false
+            }
+
+            if newCount > oldCount {
+                triggerAddGlowSweep()
+            } else if oldCount > 0 && newCount == 0 {
+                triggerClearSweep()
             }
         }
         .sheet(isPresented: $vm.showCollectorSheet) {
@@ -129,7 +126,97 @@ struct SpaceMapView: View {
                 onCancel: { vm.showCollectorSheet = false },
                 onConfirm: { Task { await vm.confirmTrashStaged() } }
             )
+            .interactiveDismissDisabled(vm.isTrashing)
         }
+    }
+
+    private func sunburstSplitCanvas(current: DiskNode) -> some View {
+        HStack(alignment: .top, spacing: 18) {
+            VStack(spacing: 8) {
+                SunburstView(
+                    root: current,
+                    canZoomOut: vm.canZoomOut,
+                    hoveredNodeID: $vm.hoveredNodeID,
+                    onSelectFolder: { folder in
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                            vm.zoomIn(to: folder)
+                        }
+                    },
+                    onZoomOut: {
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                            vm.zoomOut()
+                        }
+                    },
+                    onAttachAdvisor: onAttachAdvisor,
+                    onQuickAskAdvisor: onAskAdvisor,
+                    onStageNode: { node in
+                        vm.stage(node)
+                    }
+                )
+
+                HStack {
+                    Text("\(current.fileCount.formatted()) files")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    if vm.skippedCount > 0 {
+                        Text("· Skipped \(vm.skippedCount) restricted system folder\(vm.skippedCount == 1 ? "" : "s")")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Text("Click slice to zoom · Right-click for Advisor · Drag rows to bin")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frostedCard(accent: AppTab.spaceMap.accent, padding: 16)
+            .frame(minWidth: 340, maxWidth: .infinity, maxHeight: .infinity)
+
+            rankedListCard(current: current)
+                .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func treemapCanvas(current: DiskNode) -> some View {
+        VStack(spacing: 8) {
+            TreemapView(
+                root: current,
+                hoveredNodeID: $vm.hoveredNodeID,
+                onSelectFolder: { folder in
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                        vm.zoomIn(to: folder)
+                    }
+                },
+                onAttachAdvisor: onAttachAdvisor,
+                onQuickAskAdvisor: onAskAdvisor,
+                onStageNode: { node in
+                    vm.stage(node)
+                }
+            )
+
+            HStack {
+                Text("\(current.name) · \(current.sizeHuman) · \(current.fileCount.formatted()) files")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                if vm.canZoomOut {
+                    Button {
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                            vm.zoomOut()
+                        }
+                    } label: {
+                        Label("Up one level", systemImage: "arrow.uturn.left")
+                            .font(.caption2.weight(.semibold))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(AppTab.spaceMap.accent)
+                }
+                Spacer()
+                Text("Click block to zoom · Right-click for Advisor · Drag to Collector")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frostedCard(accent: AppTab.spaceMap.accent, padding: 14)
     }
 
     private var scopeAndBreadcrumbBar: some View {
@@ -149,9 +236,15 @@ struct SpaceMapView: View {
                 } label: {
                     Label("Folder…", systemImage: "folder.badge.plus")
                         .font(.caption.weight(.medium))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(
+                            Capsule()
+                                .fill(MacHealthPalette.elevatedSubsurface(for: scheme))
+                                .overlay(Capsule().strokeBorder(MacHealthPalette.cardBorder(for: scheme), lineWidth: 1))
+                        )
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .buttonStyle(.plain)
 
                 Spacer()
 
@@ -159,43 +252,84 @@ struct SpaceMapView: View {
                     vm.startScan()
                 } label: {
                     Label(vm.isScanning ? "Scanning…" : "Rescan Scope", systemImage: "arrow.clockwise")
-                        .font(.caption.weight(.medium))
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5)
+                        .background(
+                            Capsule()
+                                .fill(AppTab.spaceMap.accent.opacity(scheme == .dark ? 0.22 : 0.14))
+                                .overlay(Capsule().strokeBorder(AppTab.spaceMap.accent.opacity(0.32), lineWidth: 1))
+                        )
                 }
-                .buttonStyle(.bordered)
-                .tint(AppTab.spaceMap.accent)
-                .controlSize(.small)
+                .buttonStyle(.plain)
                 .disabled(vm.isScanning)
             }
 
-            if !vm.breadcrumbs.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 4) {
-                        ForEach(Array(vm.breadcrumbs.enumerated()), id: \.element.id) { idx, crumb in
-                            if idx > 0 {
-                                Image(systemName: "chevron.right")
-                                    .font(.caption2)
-                                    .foregroundStyle(.tertiary)
-                            }
-                            let isLast = idx == vm.breadcrumbs.count - 1
-                            Button {
-                                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                                    vm.zoomToBreadcrumb(crumb)
+            HStack(spacing: 12) {
+                if !vm.breadcrumbs.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 4) {
+                            ForEach(Array(vm.breadcrumbs.enumerated()), id: \.element.id) { idx, crumb in
+                                if idx > 0 {
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption2)
+                                        .foregroundStyle(.tertiary)
                                 }
-                            } label: {
-                                Text(crumb.name)
-                                    .font(.caption.weight(isLast ? .semibold : .regular))
-                                    .foregroundStyle(isLast ? .primary : .secondary)
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 3)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                            .fill(isLast ? AppTab.spaceMap.accent.opacity(0.16) : Color.clear)
-                                    )
+                                let isLast = idx == vm.breadcrumbs.count - 1
+                                Button {
+                                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                                        vm.zoomToBreadcrumb(crumb)
+                                    }
+                                } label: {
+                                    Text(crumb.name)
+                                        .font(.caption.weight(isLast ? .semibold : .regular))
+                                        .foregroundStyle(isLast ? .primary : .secondary)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                                .fill(isLast ? AppTab.spaceMap.accent.opacity(0.16) : Color.clear)
+                                        )
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
                         }
                     }
+                } else {
+                    Spacer()
                 }
+
+                Spacer(minLength: 8)
+
+                // Sunburst | Treemap segmented pill toggle
+                HStack(spacing: 2) {
+                    ForEach(SpaceMapVisualizationMode.allCases) { mode in
+                        let active = visualizationMode == mode
+                        Button {
+                            withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
+                                visualizationMode = mode
+                            }
+                        } label: {
+                            Text(mode.title)
+                                .font(.caption.weight(active ? .semibold : .medium))
+                                .foregroundStyle(active ? .primary : .secondary)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 4)
+                                .background(
+                                    Capsule()
+                                        .fill(active ? MacHealthPalette.pillBarFill(for: scheme) : Color.clear)
+                                        .shadow(color: active ? MacHealthPalette.cardShadow(for: scheme) : .clear, radius: 3, y: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(3)
+                .background(
+                    Capsule()
+                        .fill(MacHealthPalette.elevatedSubsurface(for: scheme))
+                        .overlay(Capsule().strokeBorder(MacHealthPalette.cardBorder(for: scheme), lineWidth: 1))
+                )
             }
         }
     }
@@ -208,11 +342,11 @@ struct SpaceMapView: View {
             Text(target.displayName)
                 .font(.caption.weight(isActive ? .semibold : .medium))
                 .foregroundStyle(isActive ? .primary : .secondary)
-                .padding(.horizontal, 11)
+                .padding(.horizontal, 12)
                 .padding(.vertical, 5)
                 .background(
                     Capsule()
-                        .fill(isActive ? AppTab.spaceMap.accent.opacity(0.22) : Color.primary.opacity(0.05))
+                        .fill(isActive ? AppTab.spaceMap.accent.opacity(0.22) : MacHealthPalette.elevatedSubsurface(for: scheme))
                         .overlay(
                             Capsule()
                                 .strokeBorder(
@@ -239,7 +373,7 @@ struct SpaceMapView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Divider().opacity(0.25)
+            Divider().opacity(0.20)
 
             if current.children.isEmpty {
                 VStack(spacing: 8) {
@@ -342,51 +476,95 @@ struct SpaceMapView: View {
             Button("Scan Key Areas") {
                 vm.startScan(scope: .keyAreas)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(AppTab.spaceMap.accent)
+            .buttonStyle(SoftPastelButtonStyle(accent: AppTab.spaceMap.accent))
         }
         .frostedCard(accent: AppTab.spaceMap.accent)
     }
 
+    // MARK: - Collector Bin Dock 2.0 with Demand-Started Animated Purple-Rose Glow
+
     private var collectorBinBar: some View {
-        HStack(spacing: 14) {
+        let hasStaged = !vm.stagedNodes.isEmpty
+        let purpleGlow = Color(red: 0.68, green: 0.50, blue: 0.99)
+        let roseGlow = Color(red: 0.96, green: 0.45, blue: 0.78)
+        let indigoGlow = Color(red: 0.52, green: 0.65, blue: 0.99)
+
+        return HStack(spacing: 14) {
             ZStack {
                 Circle()
                     .fill(
-                        (isDropTargeted ? AppTab.vault.accent : AppTab.spaceMap.accent)
-                            .opacity(0.18)
+                        (isDropTargeted || hasStaged ? roseGlow : AppTab.spaceMap.accent)
+                            .opacity(0.20)
                     )
                     .frame(width: 34, height: 34)
-                Image(systemName: vm.stagedNodes.isEmpty ? "trash" : "trash.fill")
-                    .foregroundStyle(isDropTargeted ? AppTab.vault.accent : AppTab.spaceMap.accent)
+                Image(systemName: hasStaged ? "trash.fill" : "trash")
+                    .foregroundStyle(isDropTargeted || hasStaged ? roseGlow : AppTab.spaceMap.accent)
             }
 
-            if vm.stagedNodes.isEmpty {
+            if !hasStaged {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(isDropTargeted ? "Drop to stage in Collector" : "Collector Bin")
+                    Text(isDropTargeted ? "Drop to stage in Collector" : "Collector")
                         .font(.callout.weight(.semibold))
-                    Text("Click + on any folder/file or drag rows here to stage safely before trashing.")
+                    Text("Drag items here to stage · Click + on any folder or file")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+
+                Spacer()
+
+                HStack(spacing: 6) {
+                    Text(isDropTargeted ? "Release to Stage" : "Drop files to review · 0 items · 0 GB")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(isDropTargeted ? roseGlow : .secondary)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .strokeBorder(
+                            style: StrokeStyle(lineWidth: 1.2, dash: [5, 4])
+                        )
+                        .foregroundStyle(
+                            isDropTargeted
+                                ? roseGlow.opacity(0.85)
+                                : Color.secondary.opacity(0.35)
+                        )
+                )
             } else {
                 Button {
                     showStagedPopover.toggle()
                 } label: {
-                    VStack(alignment: .leading, spacing: 1) {
-                        HStack(spacing: 6) {
-                            Text("Collector · \(vm.stagedNodes.count) item\(vm.stagedNodes.count == 1 ? "" : "s")")
-                                .font(.callout.weight(.semibold))
-                            Text(vm.stagedTotalHuman)
-                                .font(.caption.weight(.bold).monospacedDigit())
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2)
-                                .background(Capsule().fill(AppTab.vault.accent.opacity(0.2)))
-                                .foregroundStyle(AppTab.vault.accent)
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            HStack(spacing: 6) {
+                                Text("Collector · \(vm.stagedNodes.count) item\(vm.stagedNodes.count == 1 ? "" : "s")")
+                                    .font(.callout.weight(.semibold))
+                                Text(vm.stagedTotalHuman)
+                                    .font(.caption.weight(.bold).monospacedDigit())
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(Capsule().fill(roseGlow.opacity(0.22)))
+                                    .foregroundStyle(roseGlow)
+                            }
+                            Text("Click to inspect · Moves to macOS Trash (recoverable)")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
                         }
-                        Text("Click to inspect staged items · Moves to macOS Trash (never permanent rm)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+
+                        // Mini native file/app icons for up to 5 staged items
+                        HStack(spacing: -4) {
+                            ForEach(vm.stagedNodes.prefix(5)) { node in
+                                Image(nsImage: AppIconCache.shared.icon(forFile: node.url.path))
+                                    .resizable()
+                                    .interpolation(.high)
+                                    .frame(width: 22, height: 22)
+                                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                            .strokeBorder(MacHealthPalette.windowBackground(for: scheme), lineWidth: 1)
+                                    )
+                            }
+                        }
                     }
                 }
                 .buttonStyle(.plain)
@@ -399,6 +577,11 @@ struct SpaceMapView: View {
                             VStack(alignment: .leading, spacing: 6) {
                                 ForEach(vm.stagedNodes) { item in
                                     HStack(spacing: 8) {
+                                        Image(nsImage: AppIconCache.shared.icon(forFile: item.url.path))
+                                            .resizable()
+                                            .interpolation(.high)
+                                            .frame(width: 22, height: 22)
+                                            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                                         VStack(alignment: .leading, spacing: 1) {
                                             Text(item.name)
                                                 .font(.callout.weight(.medium))
@@ -427,54 +610,118 @@ struct SpaceMapView: View {
                         .frame(maxHeight: 220)
                     }
                     .padding(14)
-                    .frame(width: 380)
+                    .frame(width: 400)
                 }
-            }
 
-            Spacer()
+                Spacer()
 
-            if !vm.stagedNodes.isEmpty {
                 Button("Clear") {
                     vm.clearStaged()
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .buttonStyle(.plain)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(MacHealthPalette.elevatedSubsurface(for: scheme)))
 
                 Button {
                     vm.showCollectorSheet = true
                 } label: {
                     Label("Review & Trash", systemImage: "trash")
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(AppTab.vault.accent)
+                .buttonStyle(SoftPastelButtonStyle(accent: roseGlow))
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 18)
         .padding(.vertical, 12)
         .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(.ultraThinMaterial)
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(MacHealthPalette.cardFill(for: scheme))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    // Subtle purple-rose bottom ambient wash when staged or drop-targeted
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
                         .fill(
                             LinearGradient(
                                 colors: [
-                                    AppTab.vault.accent.opacity(isDropTargeted ? 0.22 : 0.08),
-                                    AppTab.spaceMap.accent.opacity(isDropTargeted ? 0.22 : 0.08),
+                                    Color.clear,
+                                    purpleGlow.opacity(hasStaged || isDropTargeted ? (scheme == .dark ? 0.16 : 0.10) : 0.02),
+                                    roseGlow.opacity(hasStaged || isDropTargeted ? (scheme == .dark ? 0.20 : 0.12) : 0.02),
                                 ],
-                                startPoint: .leading,
-                                endPoint: .trailing
+                                startPoint: .top,
+                                endPoint: .bottom
                             )
                         )
                 )
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            // Base ambient purple-rose rim when staged / drop-targeted
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .strokeBorder(
-                    isDropTargeted ? AppTab.vault.accent : AppTab.spaceMap.accent.opacity(0.28),
-                    lineWidth: isDropTargeted ? 2 : 1
+                    LinearGradient(
+                        colors: isDropTargeted || hasStaged
+                            ? [purpleGlow.opacity(0.70), roseGlow.opacity(0.85), indigoGlow.opacity(0.70)]
+                            : [MacHealthPalette.cardBorder(for: scheme), MacHealthPalette.cardBorder(for: scheme)],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    ),
+                    lineWidth: isDropTargeted ? 2 : (hasStaged ? 1.5 : 1)
                 )
         )
+        .overlay(
+            // Demand-started spinning purple-rose burst border on item added
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(
+                    AngularGradient(
+                        colors: [
+                            purpleGlow.opacity(0.05),
+                            purpleGlow,
+                            roseGlow,
+                            indigoGlow,
+                            purpleGlow.opacity(0.05),
+                        ],
+                        center: .center,
+                        angle: .degrees(glowSpinAngle)
+                    ),
+                    lineWidth: 2.5
+                )
+                .opacity(addBurstIntensity)
+                .allowsHitTesting(false)
+        )
+        .overlay(
+            // Demand-started counter-clockwise mint-lavender cleanse sweep when cleared/emptied
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(
+                    AngularGradient(
+                        colors: [
+                            MacHealthPalette.mint.opacity(0.05),
+                            MacHealthPalette.mint,
+                            AppTab.spaceMap.accent,
+                            MacHealthPalette.mint.opacity(0.05),
+                        ],
+                        center: .center,
+                        angle: .degrees(clearSweepAngle)
+                    ),
+                    lineWidth: 2.5
+                )
+                .opacity(clearBurstIntensity)
+                .allowsHitTesting(false)
+        )
+        .shadow(
+            color: (clearBurstIntensity > 0.05
+                    ? MacHealthPalette.mint
+                    : (isDropTargeted || hasStaged || addBurstIntensity > 0.05 ? roseGlow : Color.clear))
+                .opacity(
+                    max(
+                        clearBurstIntensity * 0.45,
+                        max(addBurstIntensity * 0.45, (isDropTargeted || hasStaged) ? (scheme == .dark ? 0.34 : 0.22) : 0)
+                    )
+                ),
+            radius: 16,
+            x: 0,
+            y: 4
+        )
+        .scaleEffect(collectorScale)
         .dropDestination(for: String.self) { items, _ in
             var stagedAny = false
             for path in items {
@@ -487,6 +734,34 @@ struct SpaceMapView: View {
             withAnimation(.easeInOut(duration: 0.15)) {
                 isDropTargeted = targeted
             }
+        }
+    }
+
+    private func triggerAddGlowSweep() {
+        addBurstIntensity = 1.0
+        withAnimation(.easeInOut(duration: 0.85)) {
+            glowSpinAngle += 360
+        }
+        withAnimation(.easeOut(duration: 0.85)) {
+            addBurstIntensity = 0.0
+        }
+        withAnimation(.spring(response: 0.24, dampingFraction: 0.58)) {
+            collectorScale = 1.014
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) {
+                collectorScale = 1.0
+            }
+        }
+    }
+
+    private func triggerClearSweep() {
+        clearBurstIntensity = 1.0
+        withAnimation(.easeInOut(duration: 0.65)) {
+            clearSweepAngle -= 240
+        }
+        withAnimation(.easeOut(duration: 0.65)) {
+            clearBurstIntensity = 0.0
         }
     }
 
@@ -503,6 +778,7 @@ struct SpaceMapView: View {
 }
 
 private struct SpaceMapItemRow: View {
+    @Environment(\.colorScheme) private var scheme
     let node: DiskNode
     let swatchColor: Color
     let sizeRatio: Double
@@ -519,106 +795,98 @@ private struct SpaceMapItemRow: View {
     }
 
     var body: some View {
-        let rowContent = HStack(spacing: 10) {
-            RoundedRectangle(cornerRadius: 3, style: .continuous)
-                .fill(swatchColor)
-                .frame(width: 8, height: 22)
+        let rowContent = VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 9) {
+                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    .fill(swatchColor)
+                    .frame(width: 9, height: 9)
 
-            Image(systemName: iconName)
-                .font(.callout)
-                .foregroundStyle(node.isProtected ? AppTab.vault.accent : .secondary)
-                .frame(width: 18)
+                Text("\(node.name) · \(node.sizeHuman)")
+                    .font(.callout.weight(.semibold))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
 
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(node.name)
-                        .font(.callout.weight(.medium))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    if node.isPackage {
-                        Text("App/Bundle")
-                            .font(.caption2)
+                if node.isPackage {
+                    Text("App")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(MacHealthPalette.elevatedSubsurface(for: scheme)))
+                }
+
+                Spacer(minLength: 8)
+
+                if !node.isProtected {
+                    Button {
+                        onAskAdvisor()
+                    } label: {
+                        Image(systemName: "sparkles")
+                            .font(.caption)
+                            .foregroundStyle(AppTab.spaceMap.accent)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Quick Ask Gemini Advisor (Detective Mode)")
+
+                    Button {
+                        onAttachAdvisor()
+                    } label: {
+                        Image(systemName: "plus.bubble")
+                            .font(.caption)
                             .foregroundStyle(.secondary)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(Capsule().fill(Color.primary.opacity(0.06)))
                     }
+                    .buttonStyle(.plain)
+                    .help("Attach to Advisor (ask your own question)")
                 }
-                GeometryReader { barGeo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.primary.opacity(0.06))
-                        Capsule()
-                            .fill(swatchColor.opacity(0.72))
-                            .frame(width: max(4, barGeo.size.width * sizeRatio))
-                    }
-                }
-                .frame(height: 4)
-            }
 
-            Spacer(minLength: 8)
-
-            Text(node.sizeHuman)
-                .font(.caption.weight(.semibold).monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(minWidth: 62, alignment: .trailing)
-
-            if !node.isProtected {
                 Button {
-                    onAttachAdvisor()
+                    onReveal()
                 } label: {
-                    Image(systemName: "plus.bubble")
+                    Image(systemName: "folder")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
-                .help("Attach to Advisor (ask your own question)")
+                .help("Reveal in Finder")
 
-                Button {
-                    onAskAdvisor()
-                } label: {
-                    Image(systemName: "sparkles")
-                        .font(.caption)
-                        .foregroundStyle(AppTab.spaceMap.accent)
-                }
-                .buttonStyle(.plain)
-                .help("Quick Ask Gemini Advisor (Detective Mode)")
-            }
-
-            Button {
-                onReveal()
-            } label: {
-                Image(systemName: "folder")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .buttonStyle(.plain)
-            .help("Reveal in Finder")
-
-            if node.isProtected {
-                Image(systemName: "lock.shield.fill")
-                    .font(.callout)
-                    .foregroundStyle(AppTab.vault.accent)
-                    .help(node.protectionReason ?? "Protected Vault")
-            } else {
-                Button {
-                    onToggleStage()
-                } label: {
-                    Image(systemName: isStaged ? "checkmark.circle.fill" : "plus.circle")
+                if node.isProtected {
+                    Image(systemName: "lock.shield.fill")
                         .font(.callout)
-                        .foregroundStyle(isStaged ? AppTab.vault.accent : AppTab.spaceMap.accent)
+                        .foregroundStyle(AppTab.vault.accent)
+                        .help(node.protectionReason ?? "Protected Vault")
+                } else {
+                    Button {
+                        onToggleStage()
+                    } label: {
+                        Image(systemName: isStaged ? "checkmark.circle.fill" : "plus")
+                            .font(.callout.weight(.semibold))
+                            .foregroundStyle(isStaged ? AppTab.vault.accent : .secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help(isStaged ? "Remove from Collector" : "Stage in Collector")
                 }
-                .buttonStyle(.plain)
-                .help(isStaged ? "Remove from Collector" : "Stage in Collector Bin")
             }
+
+            GeometryReader { barGeo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(MacHealthPalette.elevatedSubsurface(for: scheme))
+                    Capsule()
+                        .fill(swatchColor.opacity(0.88))
+                        .frame(width: max(6, barGeo.size.width * sizeRatio))
+                }
+            }
+            .frame(height: 5)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
                 .fill(
                     isHovered
-                        ? AppTab.spaceMap.accent.opacity(0.14)
-                        : (isStaged ? AppTab.vault.accent.opacity(0.08) : Color.primary.opacity(0.03))
+                        ? AppTab.spaceMap.accent.opacity(scheme == .dark ? 0.16 : 0.10)
+                        : (isStaged
+                           ? AppTab.vault.accent.opacity(scheme == .dark ? 0.12 : 0.08)
+                           : MacHealthPalette.elevatedSubsurface(for: scheme))
                 )
         )
         .contentShape(Rectangle())
@@ -657,12 +925,6 @@ private struct SpaceMapItemRow: View {
             rowContent.draggable(node.url.path)
         }
     }
-
-    private var iconName: String {
-        if node.isPackage { return "shippingbox.fill" }
-        if node.isDirectory { return "folder.fill" }
-        return "doc.fill"
-    }
 }
 
 private struct CollectorConfirmationSheet: View {
@@ -693,7 +955,12 @@ private struct CollectorConfirmationSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(nodes) { node in
-                        HStack {
+                        HStack(spacing: 10) {
+                            Image(nsImage: AppIconCache.shared.icon(forFile: node.url.path))
+                                .resizable()
+                                .interpolation(.high)
+                                .frame(width: 24, height: 24)
+                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(node.name)
                                     .font(.callout.weight(.medium))

@@ -26,7 +26,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Subtle Mole-inspired pastel-jewel accent per tab.
+    /// Mole-inspired pastel-jewel accent per tab.
     var accent: Color {
         switch self {
         case .overview: return Color(red: 0.20, green: 0.83, blue: 0.60)   // Mint
@@ -41,59 +41,189 @@ enum AppTab: String, CaseIterable, Identifiable {
     }
 }
 
+enum MacHealthPalette {
+    static let coral = Color(red: 0.96, green: 0.52, blue: 0.47)
+    static let honey = Color(red: 0.96, green: 0.72, blue: 0.22)
+    static let mint = AppTab.overview.accent
+    static let lavender = AppTab.spaceMap.accent
+    static let sky = AppTab.smartClean.accent
+    static let rose = AppTab.vault.accent
+
+    static func windowBackground(for scheme: ColorScheme) -> Color {
+        scheme == .dark
+            ? Color(red: 0.09, green: 0.10, blue: 0.14)   // #171923 Deep slate-indigo
+            : Color(red: 0.97, green: 0.965, blue: 0.953) // #F7F6F3 Warm alabaster
+    }
+
+    static func cardFill(for scheme: ColorScheme) -> Color {
+        scheme == .dark
+            ? Color(red: 0.135, green: 0.145, blue: 0.21).opacity(0.72) // #222536
+            : Color.white.opacity(0.92)
+    }
+
+    static func elevatedSubsurface(for scheme: ColorScheme) -> Color {
+        scheme == .dark
+            ? Color.white.opacity(0.055)
+            : Color.black.opacity(0.035)
+    }
+
+    static func cardBorder(for scheme: ColorScheme, accent: Color? = nil) -> Color {
+        if let accent {
+            return accent.opacity(scheme == .dark ? 0.24 : 0.18)
+        }
+        return scheme == .dark
+            ? Color.white.opacity(0.09)
+            : Color.black.opacity(0.06)
+    }
+
+    static func topSpecularStroke(for scheme: ColorScheme) -> Color {
+        scheme == .dark
+            ? Color.white.opacity(0.14)
+            : Color.white.opacity(0.85)
+    }
+
+    static func cardShadow(for scheme: ColorScheme) -> Color {
+        scheme == .dark
+            ? Color.black.opacity(0.30)
+            : Color.black.opacity(0.06)
+    }
+
+    static func pillBarFill(for scheme: ColorScheme) -> Color {
+        scheme == .dark
+            ? Color(red: 0.14, green: 0.16, blue: 0.23).opacity(0.88)
+            : Color.white.opacity(0.94)
+    }
+}
+
 enum SunburstPalette {
     private static let baseColors: [Color] = [
-        Color(red: 0.65, green: 0.55, blue: 0.98), // Lavender
-        Color(red: 0.22, green: 0.74, blue: 0.97), // Sky
-        Color(red: 0.98, green: 0.75, blue: 0.15), // Honey
-        Color(red: 0.20, green: 0.83, blue: 0.60), // Mint
-        Color(red: 0.96, green: 0.45, blue: 0.71), // Rose
-        Color(red: 0.98, green: 0.57, blue: 0.36), // Peach
-        Color(red: 0.49, green: 0.83, blue: 0.99), // Ice
-        Color(red: 0.77, green: 0.71, blue: 0.99), // Lilac
+        Color(red: 0.68, green: 0.57, blue: 0.98), // Lavender
+        Color(red: 0.34, green: 0.75, blue: 0.97), // Sky
+        Color(red: 0.98, green: 0.76, blue: 0.24), // Honey
+        Color(red: 0.30, green: 0.85, blue: 0.64), // Mint
+        Color(red: 0.96, green: 0.50, blue: 0.68), // Coral-Rose
+        Color(red: 0.98, green: 0.61, blue: 0.42), // Peach
+        Color(red: 0.54, green: 0.83, blue: 0.99), // Ice
+        Color(red: 0.78, green: 0.71, blue: 0.99), // Lilac
     ]
 
     static func color(at index: Int, depth: Int) -> Color {
         let base = baseColors[abs(index) % baseColors.count]
         switch depth {
         case 0: return base
-        case 1: return base.opacity(0.78)
-        default: return base.opacity(0.58)
+        case 1: return base.opacity(0.80)
+        default: return base.opacity(0.60)
         }
     }
 
     static var otherSlice: Color {
-        Color.secondary.opacity(0.28)
+        Color.secondary.opacity(0.30)
+    }
+}
+
+enum TreemapPalette {
+    static let darkInk = Color(red: 0.08, green: 0.086, blue: 0.133) // #141622
+
+    private static let pastelColors: [Color] = [
+        Color(red: 0.72, green: 0.64, blue: 0.98), // #B8A4FA Lavender
+        Color(red: 0.47, green: 0.78, blue: 0.98), // #78C7FA Sky
+        Color(red: 0.97, green: 0.79, blue: 0.42), // #F8C96B Honey-Amber
+        Color(red: 0.45, green: 0.87, blue: 0.70), // #72DFB2 Mint
+        Color(red: 0.98, green: 0.66, blue: 0.52), // #FBA884 Peach
+        Color(red: 0.96, green: 0.56, blue: 0.71), // #F68FB4 Rose
+        Color(red: 0.66, green: 0.74, blue: 0.80), // #A8BCCB Slate-Blue
+        Color(red: 0.79, green: 0.71, blue: 0.98), // #C9B6FB Lilac
+    ]
+
+    static func color(at index: Int) -> Color {
+        pastelColors[abs(index) % pastelColors.count]
+    }
+
+    static func otherColor(for scheme: ColorScheme) -> Color {
+        scheme == .dark
+            ? Color(red: 0.60, green: 0.64, blue: 0.71)
+            : Color(red: 0.78, green: 0.81, blue: 0.85)
     }
 }
 
 struct FrostedCardModifier: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
     var accent: Color?
     var padding: CGFloat = 18
+    var cornerRadius: CGFloat = 18
 
     func body(content: Content) -> some View {
         content
             .padding(padding)
             .background(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(.ultraThinMaterial)
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(MacHealthPalette.cardFill(for: scheme))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill((accent ?? .clear).opacity(0.035))
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                            .fill((accent ?? .clear).opacity(scheme == .dark ? 0.05 : 0.035))
                     )
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .strokeBorder(
-                        (accent ?? Color.primary).opacity(accent == nil ? 0.08 : 0.16),
+                        LinearGradient(
+                            colors: [
+                                MacHealthPalette.topSpecularStroke(for: scheme),
+                                MacHealthPalette.cardBorder(for: scheme, accent: accent),
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
                         lineWidth: 1
                     )
+            )
+            .shadow(
+                color: MacHealthPalette.cardShadow(for: scheme),
+                radius: scheme == .dark ? 14 : 10,
+                x: 0,
+                y: 4
             )
     }
 }
 
+struct SoftPastelButtonStyle: ButtonStyle {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.isEnabled) private var isEnabled
+    let accent: Color
+    var fullWidth: Bool = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.callout.weight(.semibold))
+            .foregroundStyle(textColor)
+            .frame(maxWidth: fullWidth ? .infinity : nil)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 9)
+            .background(
+                Capsule()
+                    .fill(accent.opacity(fillOpacity(isPressed: configuration.isPressed)))
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(accent.opacity(scheme == .dark ? 0.36 : 0.25), lineWidth: 1)
+                    )
+            )
+            .scaleEffect(configuration.isPressed ? 0.98 : 1.0)
+            .opacity(isEnabled ? 1.0 : 0.45)
+            .animation(.spring(response: 0.22, dampingFraction: 0.78), value: configuration.isPressed)
+    }
+
+    private var textColor: Color {
+        scheme == .dark ? .white.opacity(0.95) : accent.opacity(0.95)
+    }
+
+    private func fillOpacity(isPressed: Bool) -> Double {
+        let base = scheme == .dark ? 0.26 : 0.16
+        return isPressed ? base + 0.10 : base
+    }
+}
+
 extension View {
-    func frostedCard(accent: Color? = nil, padding: CGFloat = 18) -> some View {
-        modifier(FrostedCardModifier(accent: accent, padding: padding))
+    func frostedCard(accent: Color? = nil, padding: CGFloat = 18, cornerRadius: CGFloat = 18) -> some View {
+        modifier(FrostedCardModifier(accent: accent, padding: padding, cornerRadius: cornerRadius))
     }
 }

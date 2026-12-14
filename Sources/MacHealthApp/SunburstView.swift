@@ -14,6 +14,7 @@ private struct SunburstSegment: Identifiable {
 }
 
 struct SunburstView: View {
+    @Environment(\.colorScheme) private var scheme
     let root: DiskNode
     let canZoomOut: Bool
     @Binding var hoveredNodeID: URL?
@@ -87,11 +88,15 @@ struct SunburstView: View {
                         context.fill(path, with: .color(seg.color.opacity(fillOpacity)))
                         context.stroke(
                             path,
-                            with: .color(Color(nsColor: .windowBackgroundColor).opacity(0.75)),
-                            lineWidth: 1.2
+                            with: .color(MacHealthPalette.windowBackground(for: scheme).opacity(0.75)),
+                            lineWidth: 1.4
                         )
                     }
                 }
+                .shadow(
+                    color: AppTab.spaceMap.accent.opacity(scheme == .dark ? 0.24 : 0.08),
+                    radius: 18
+                )
                 .contentShape(Rectangle())
                 .onContinuousHover { phase in
                     switch phase {
@@ -174,6 +179,9 @@ struct SunburstView: View {
                                 .foregroundStyle(.secondary)
                         }
                     } else {
+                        Image(systemName: "internaldrive.fill")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                         Text(root.sizeHuman)
                             .font(.title2.weight(.bold).monospacedDigit())
                         Text(root.name)

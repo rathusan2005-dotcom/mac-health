@@ -3,6 +3,7 @@ import MacHealthCore
 import SwiftUI
 
 struct AdvisorDrawerView: View {
+    @Environment(\.colorScheme) private var scheme
     @Bindable var vm: AdvisorViewModel
     let report: AuditReport?
     let dustyReport: DustyReport?
@@ -104,11 +105,11 @@ struct AdvisorDrawerView: View {
         .onChange(of: vm.inputFocusID) { _, _ in
             isInputFocused = true
         }
-        .frame(width: 390)
-        .background(.ultraThinMaterial)
+        .frame(width: 400)
+        .background(MacHealthPalette.cardFill(for: scheme))
         .overlay(alignment: .leading) {
             Rectangle()
-                .fill(Color.primary.opacity(0.08))
+                .fill(MacHealthPalette.cardBorder(for: scheme))
                 .frame(width: 1)
         }
         .sheet(item: $vm.pendingCommand) { pending in
@@ -301,14 +302,14 @@ struct AdvisorDrawerView: View {
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(AppTab.spaceMap.accent)
                     }
-                    Text(.init(msg.text))
+                    markdownText(msg.text)
                         .font(.callout)
                         .textSelection(.enabled)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 10)
                         .background(
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(Color.primary.opacity(0.05))
+                                .fill(MacHealthPalette.elevatedSubsurface(for: scheme))
                         )
 
                     if !msg.actions.isEmpty {
@@ -365,9 +366,19 @@ struct AdvisorDrawerView: View {
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                             if safety == .verifiedSafe {
-                                Text("Verified")
+                                Label("Verified Safe", systemImage: "checkmark.circle.fill")
                                     .font(.caption2.weight(.semibold))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Capsule().fill(AppTab.overview.accent.opacity(0.18)))
                                     .foregroundStyle(AppTab.overview.accent)
+                            } else {
+                                Text("Review")
+                                    .font(.caption2.weight(.semibold))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Capsule().fill(Color.orange.opacity(0.18)))
+                                    .foregroundStyle(.orange)
                             }
                         }
                     }
@@ -409,13 +420,13 @@ struct AdvisorDrawerView: View {
             }
 
             if !vm.visibleStreamingText.isEmpty {
-                Text(.init(vm.visibleStreamingText))
+                markdownText(vm.visibleStreamingText)
                     .font(.callout)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
                     .background(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(Color.primary.opacity(0.05))
+                            .fill(MacHealthPalette.elevatedSubsurface(for: scheme))
                     )
             }
         }
@@ -458,6 +469,16 @@ struct AdvisorDrawerView: View {
             .buttonStyle(.plain)
             .disabled(vm.draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || vm.isSending)
         }
+    }
+
+    private func markdownText(_ raw: String) -> Text {
+        let options = AttributedString.MarkdownParsingOptions(
+            interpretedSyntax: .inlineOnlyPreservingWhitespace
+        )
+        if let attr = try? AttributedString(markdown: raw, options: options) {
+            return Text(attr)
+        }
+        return Text(raw)
     }
 }
 

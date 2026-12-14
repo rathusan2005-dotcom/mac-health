@@ -2,6 +2,7 @@ import MacHealthCore
 import SwiftUI
 
 struct ContentView: View {
+    @Environment(\.colorScheme) private var scheme
     @State private var vm = MacHealthViewModel()
     @State private var spaceMapVM = SpaceMapViewModel()
     @State private var advisorVM = AdvisorViewModel()
@@ -12,8 +13,9 @@ struct ContentView: View {
         ZStack {
             LinearGradient(
                 colors: [
-                    Color(nsColor: .windowBackgroundColor),
-                    selectedTab.ambientTint,
+                    MacHealthPalette.windowBackground(for: scheme),
+                    MacHealthPalette.windowBackground(for: scheme),
+                    selectedTab.accent.opacity(scheme == .dark ? 0.08 : 0.05),
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -28,7 +30,7 @@ struct ContentView: View {
                         .padding(.top, 18)
                         .padding(.bottom, 14)
 
-                    Divider().opacity(0.2)
+                    Divider().opacity(0.15)
 
                     if selectedTab == .spaceMap {
                         SpaceMapView(
@@ -66,11 +68,42 @@ struct ContentView: View {
                                 if let report = vm.report {
                                     switch selectedTab {
                                     case .overview:
-                                        overviewTab(report: report)
+                                        OverviewTabView(
+                                            report: report,
+                                            reclaimableCachesText: vm.cachePreview?.totalFreed ?? "0 B",
+                                            onExploreSpaceMap: {
+                                                withAnimation(.spring(response: 0.36, dampingFraction: 0.82)) {
+                                                    selectedTab = .spaceMap
+                                                }
+                                            },
+                                            onOpenSmartClean: {
+                                                withAnimation(.spring(response: 0.36, dampingFraction: 0.82)) {
+                                                    selectedTab = .smartClean
+                                                }
+                                            },
+                                            onAskGemini: {
+                                                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                                                    advisorVM.isOpen = true
+                                                }
+                                            }
+                                        )
                                     case .smartClean:
-                                        smartCleanTab(report: report)
+                                        SmartCleanTabView(
+                                            vm: vm,
+                                            report: report,
+                                            onAttachDusty: { item in
+                                                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                                                    advisorVM.attach(item.asDiskNode)
+                                                }
+                                            },
+                                            onQuickAskDusty: { item in
+                                                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                                                    advisorVM.askAbout(node: item.asDiskNode, report: vm.report, dustyReport: vm.dustyReport)
+                                                }
+                                            }
+                                        )
                                     case .vault:
-                                        vaultTab(report: report)
+                                        VaultTabView(report: report)
                                     case .spaceMap:
                                         EmptyView()
                                     }
@@ -110,7 +143,7 @@ struct ContentView: View {
                 }
             }
         }
-        .frame(minWidth: advisorVM.isOpen ? 1120 : 920, minHeight: 660)
+        .frame(minWidth: advisorVM.isOpen ? 1160 : 940, minHeight: 680)
         .task {
             if vm.report == nil {
                 await vm.refreshAll()
@@ -129,41 +162,20 @@ struct ContentView: View {
 
     private var topHeaderBar: some View {
         HStack(alignment: .center, spacing: 16) {
-            HStack(spacing: 11) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .fill(selectedTab.accent.opacity(0.18))
-                        .frame(width: 36, height: 36)
-                    Image(systemName: selectedTab.icon)
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(selectedTab.accent)
-                }
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(alignment: .firstTextBaseline, spacing: 7) {
-                        Text("Mac Health")
-                            .font(.headline.weight(.bold))
-                        Text(APP_VERSION)
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(.quaternary.opacity(0.6), in: Capsule())
-                    }
-                    if let date = vm.lastScanDate {
-                        Text("Scanned \(date.formatted(date: .omitted, time: .shortened))")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        Text("Calm, local-first macOS care")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                }
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("Mac Health")
+                    .font(.title3.weight(.bold))
+                Text(APP_VERSION)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(MacHealthPalette.elevatedSubsurface(for: scheme), in: Capsule())
             }
 
             Spacer(minLength: 8)
 
-            // Centered Mole-inspired Top Pastel Pill Bar
+            // Centered Floating Top Pastel Pill Bar
             HStack(spacing: 4) {
                 ForEach(AppTab.allCases) { tab in
                     let isActive = selectedTab == tab
@@ -176,20 +188,20 @@ struct ContentView: View {
                             Circle()
                                 .fill(tab.accent)
                                 .frame(width: 7, height: 7)
-                                .opacity(isActive ? 1.0 : 0.72)
+                                .opacity(isActive ? 1.0 : 0.78)
                             Text(tab.title)
                                 .font(.callout.weight(isActive ? .semibold : .medium))
                                 .foregroundStyle(isActive ? .primary : .secondary)
                         }
-                        .padding(.horizontal, 13)
+                        .padding(.horizontal, 14)
                         .padding(.vertical, 7)
                         .background {
                             if isActive {
                                 Capsule()
-                                    .fill(tab.accent.opacity(0.18))
+                                    .fill(tab.accent.opacity(scheme == .dark ? 0.22 : 0.16))
                                     .overlay(
                                         Capsule()
-                                            .strokeBorder(tab.accent.opacity(0.35), lineWidth: 1)
+                                            .strokeBorder(tab.accent.opacity(0.36), lineWidth: 1)
                                     )
                                     .matchedGeometryEffect(id: "activeTabPill", in: tabPillNamespace)
                             }
@@ -202,8 +214,12 @@ struct ContentView: View {
             .padding(4)
             .background(
                 Capsule()
-                    .fill(.ultraThinMaterial)
-                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+                    .fill(MacHealthPalette.pillBarFill(for: scheme))
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(MacHealthPalette.cardBorder(for: scheme), lineWidth: 1)
+                    )
+                    .shadow(color: MacHealthPalette.cardShadow(for: scheme), radius: 8, x: 0, y: 2)
             )
 
             Spacer(minLength: 8)
@@ -215,13 +231,34 @@ struct ContentView: View {
                     }
                 } label: {
                     Label("Advisor", systemImage: "sparkles")
-                        .font(.callout.weight(.medium))
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(advisorVM.isOpen ? AppTab.spaceMap.accent : .primary)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 7)
+                        .background(
+                            Capsule()
+                                .fill(
+                                    advisorVM.isOpen
+                                        ? AppTab.spaceMap.accent.opacity(scheme == .dark ? 0.24 : 0.16)
+                                        : MacHealthPalette.pillBarFill(for: scheme)
+                                )
+                                .overlay(
+                                    Capsule()
+                                        .strokeBorder(
+                                            advisorVM.isOpen
+                                                ? AppTab.spaceMap.accent.opacity(0.45)
+                                                : MacHealthPalette.cardBorder(for: scheme),
+                                            lineWidth: 1
+                                        )
+                                )
+                                .shadow(color: MacHealthPalette.cardShadow(for: scheme), radius: 6, x: 0, y: 2)
+                        )
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(advisorVM.isOpen ? AppTab.spaceMap.accent : AppTab.spaceMap.accent.opacity(0.75))
+                .buttonStyle(.plain)
                 .keyboardShortcut("j", modifiers: .command)
                 .help("Toggle Gemini Advisor (⌘J)")
 
+                let busy = selectedTab == .spaceMap ? spaceMapVM.isScanning : vm.isScanning
                 Button {
                     if selectedTab == .spaceMap {
                         spaceMapVM.startScan()
@@ -229,619 +266,25 @@ struct ContentView: View {
                         Task { await vm.refreshAll() }
                     }
                 } label: {
-                    let busy = selectedTab == .spaceMap ? spaceMapVM.isScanning : vm.isScanning
-                    Label(busy ? "Scanning…" : "Refresh", systemImage: "arrow.clockwise")
+                    Image(systemName: "arrow.clockwise")
                         .font(.callout.weight(.medium))
-                }
-                .buttonStyle(.bordered)
-                .tint(selectedTab.accent)
-                .disabled(selectedTab == .spaceMap ? spaceMapVM.isScanning : vm.isScanning)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func overviewTab(report: AuditReport) -> some View {
-        let disk = DiskMetrics.parse(apfsData: report.apfsData)
-        let uptime = UptimeMetrics.parse(uptimeRaw: report.uptimeRaw)
-        let volumeName = FileManager.default.displayName(atPath: "/")
-        let headline = disk.usedRatio > 0.85
-            ? "Storage is getting cozy — time for a quick Space Map check."
-            : (uptime.recommendRestart ? "Everything looks healthy, though a quick restart would freshen memory." : "Your Mac is looking healthy and happy.")
-
-        HStack(spacing: 16) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(headline)
-                    .font(.title3.weight(.semibold))
-                Text(String(format: "%.1f GB available on %@ · %@ reclaimable in safe caches", disk.freeGB, volumeName, vm.cachePreview?.totalFreed ?? "0 B"))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            HStack(spacing: 10) {
-                Button {
-                    withAnimation(.spring(response: 0.36, dampingFraction: 0.82)) {
-                        selectedTab = .spaceMap
-                    }
-                } label: {
-                    Label("Explore Space Map", systemImage: "chart.pie.fill")
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(AppTab.spaceMap.accent)
-
-                Button {
-                    withAnimation(.spring(response: 0.36, dampingFraction: 0.82)) {
-                        selectedTab = .smartClean
-                    }
-                } label: {
-                    Label("Smart Clean", systemImage: "sparkles")
-                }
-                .buttonStyle(.bordered)
-                .tint(AppTab.smartClean.accent)
-
-                Button {
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                        advisorVM.isOpen = true
-                    }
-                } label: {
-                    Label("Ask Gemini", systemImage: "bubble.left.and.sparkles.fill")
-                }
-                .buttonStyle(.bordered)
-                .tint(AppTab.spaceMap.accent)
-            }
-        }
-        .frostedCard(accent: AppTab.overview.accent)
-
-        vitalsRow(report: report)
-        topMemoryAppsCard(report: report)
-    }
-
-    @ViewBuilder
-    private func smartCleanTab(report: AuditReport) -> some View {
-        tier1SafeCleanCard(report: report)
-        tier2ReviewCard(report: report)
-        dustyItemsCard()
-    }
-
-    private func dustyItemsCard() -> some View {
-        let dusty = vm.dustyReport
-        let apps = dusty?.unusedApps ?? []
-        let downloads = dusty?.staleDownloads ?? []
-
-        return GlassCard {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 10) {
-                    Label("Dusty Apps & Stale Downloads", systemImage: "clock.arrow.circlepath")
-                        .font(.headline)
-                        .foregroundStyle(AppTab.spaceMap.accent)
-                    Spacer()
-
-                    // Threshold preset pill (30d / 90d / 6m)
-                    HStack(spacing: 2) {
-                        ForEach(DustyAgePreset.allCases) { preset in
-                            let active = vm.dustyPreset == preset
-                            Button {
-                                Task { await vm.setDustyPreset(preset) }
-                            } label: {
-                                Text(preset.title)
-                                    .font(.caption2.weight(active ? .semibold : .medium))
-                                    .foregroundStyle(active ? .primary : .secondary)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 3)
-                                    .background(
-                                        Capsule().fill(active ? AppTab.spaceMap.accent.opacity(0.22) : Color.clear)
-                                    )
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(2)
-                    .background(Capsule().fill(Color.primary.opacity(0.06)))
-
-                    if !vm.selectedDustyIDs.isEmpty {
-                        Button("Trash Selected (\(vm.selectedDustyIDs.count))…") {
-                            vm.openDustySheet()
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(AppTab.vault.accent)
-                        .controlSize(.small)
-                        .disabled(vm.isApplying)
-                    }
-                }
-
-                Divider().opacity(0.35)
-
-                // Unused Apps
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("Unused Apps in /Applications (\(apps.count) · \(vm.dustyPreset.appDays)d+ or never opened)")
-                            .font(.subheadline.weight(.semibold))
-                        Spacer()
-                        if !apps.isEmpty {
-                            Text(DiskNode.formatBytes(dusty?.totalUnusedAppsBytes ?? 0))
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-
-                    if apps.isEmpty {
-                        Text("No unused apps older than \(vm.dustyPreset.appDays) days.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(apps.prefix(15)) { item in
-                            dustyRow(item)
-                        }
-                    }
-                }
-
-                Divider().opacity(0.25)
-
-                // Stale Downloads (no size minimum)
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("Stale Downloads in ~/Downloads (\(downloads.count) · \(vm.dustyPreset.downloadDays)d+ untouched)")
-                            .font(.subheadline.weight(.semibold))
-                        Spacer()
-                        if !downloads.isEmpty {
-                            Text(DiskNode.formatBytes(dusty?.totalStaleDownloadsBytes ?? 0))
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-
-                    if downloads.isEmpty {
-                        Text("No stale items in ~/Downloads older than \(vm.dustyPreset.downloadDays) days.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(downloads.prefix(20)) { item in
-                            dustyRow(item)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private func dustyRow(_ item: DustyItem) -> some View {
-        HStack(spacing: 8) {
-            Toggle(isOn: Binding(
-                get: { vm.selectedDustyIDs.contains(item.id) },
-                set: { _ in vm.toggleDusty(item.id) }
-            )) {
-                HStack(spacing: 8) {
-                    Text(item.name)
-                        .font(.callout)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Text(item.ageDescription)
-                        .font(.caption2)
                         .foregroundStyle(.secondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(Color.primary.opacity(0.06)))
-                    Spacer()
-                    Text(item.sizeHuman)
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .toggleStyle(.checkbox)
-
-            Button {
-                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                    advisorVM.attach(item.asDiskNode)
-                }
-            } label: {
-                Image(systemName: "plus.bubble")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .buttonStyle(.plain)
-            .help("Attach to Advisor (ask your own question)")
-
-            Button {
-                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                    advisorVM.askAbout(node: item.asDiskNode, report: vm.report, dustyReport: vm.dustyReport)
-                }
-            } label: {
-                Image(systemName: "sparkles")
-                    .font(.caption)
-                    .foregroundStyle(AppTab.spaceMap.accent)
-            }
-            .buttonStyle(.plain)
-            .help("Quick Ask Gemini Advisor (Detective Mode)")
-        }
-    }
-
-    @ViewBuilder
-    private func vaultTab(report: AuditReport) -> some View {
-        HStack(spacing: 14) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(AppTab.vault.accent.opacity(0.18))
-                    .frame(width: 44, height: 44)
-                Image(systemName: "lock.shield.fill")
-                    .font(.system(size: 21))
-                    .foregroundStyle(AppTab.vault.accent)
-            }
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Protected Vault")
-                    .font(.title3.weight(.bold))
-                Text("Hard-locked across both Smart Clean and Space Map. These folders can never be staged or trashed.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-        }
-        .frostedCard(accent: AppTab.vault.accent)
-
-        tier3ProtectedCard(report: report)
-    }
-
-    private func vitalsRow(report: AuditReport) -> some View {
-        let disk = DiskMetrics.parse(apfsData: report.apfsData)
-        let uptime = UptimeMetrics.parse(uptimeRaw: report.uptimeRaw)
-        let swap = SwapMetrics.parse(swapUsage: report.swapUsage)
-
-        return HStack(spacing: 14) {
-            // Storage Ring Card
-            GlassCard {
-                HStack(spacing: 16) {
-                    ZStack {
-                        Circle()
-                            .stroke(Color.primary.opacity(0.1), lineWidth: 9)
-                        Circle()
-                            .trim(from: 0, to: disk.usedRatio)
-                            .stroke(
-                                disk.usedRatio > 0.85 ? Color.orange : Color.accentColor,
-                                style: StrokeStyle(lineWidth: 9, lineCap: .round)
-                            )
-                            .rotationEffect(.degrees(-90))
-                            .animation(.easeOut(duration: 0.6), value: disk.usedRatio)
-                        Text("\(Int((disk.usedRatio * 100).rounded()))%")
-                            .font(.system(size: 14, weight: .bold, design: .rounded))
-                    }
-                    .frame(width: 64, height: 64)
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("APFS Storage")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                        Text(String(format: "%.1f GB free", disk.freeGB))
-                            .font(.title3.weight(.bold))
-                        Text(String(format: "%.1f / %.1f GB used", disk.usedGB, disk.totalGB))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 0)
-                }
-            }
-
-            // Memory & Swap Card
-            GlassCard {
-                VStack(alignment: .leading, spacing: 6) {
-                    Label("Memory & Swap", systemImage: "memorychip")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Text("Swap: \(swap.usedText)")
-                        .font(.title3.weight(.bold))
-                    Text("Top app: \(report.topMemoryApps.first?.app ?? "—") (\(report.topMemoryApps.first?.ramMb ?? "0 MB"))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-
-            // Uptime, Battery & Shield Card
-            GlassCard {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Label("System & Shield", systemImage: "shield.checkered")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Text(report.adobeShield.isProtected ? "Shield OK" : "Check AGM")
-                            .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(
-                                Capsule().fill(report.adobeShield.isProtected ? Color.green.opacity(0.18) : Color.red.opacity(0.2))
-                            )
-                            .foregroundStyle(report.adobeShield.isProtected ? .green : .red)
-                    }
-                    Text("Up \(uptime.summary) · Load \(uptime.loadAverage)")
-                        .font(.title3.weight(.bold))
-                    Text(uptime.recommendRestart ? "Uptime > 14d — restart recommended" : "Battery: \(report.batterySummary)")
-                        .font(.caption)
-                        .foregroundStyle(uptime.recommendRestart ? .orange : .secondary)
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-    }
-
-    private func tier1SafeCleanCard(report: AuditReport) -> some View {
-        let cacheSize = vm.cachePreview?.totalFreed ?? "0 B"
-        let cacheCount = vm.cachePreview?.items.count ?? 0
-        let snapCount = vm.snapshotPreview?.count ?? report.snapshots.count
-
-        return GlassCard {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Label("Tier 1 · Safe to Clean", systemImage: "sparkles")
-                        .font(.headline)
-                        .foregroundStyle(.green)
-                    Spacer()
-                    Text("Always previews before removing")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Divider().opacity(0.35)
-
-                SafeActionRow(
-                    title: "Stale Application Caches",
-                    detail: cacheCount > 0 ? "\(cacheCount) cache group(s) · \(cacheSize) reclaimable" : "All safe caches are clean",
-                    buttonTitle: "Preview & Clean…",
-                    disabled: cacheCount == 0 || vm.isApplying
-                ) {
-                    Task { await vm.openCachesSheet() }
-                }
-
-                SafeActionRow(
-                    title: "Local APFS Time Machine Snapshots",
-                    detail: snapCount > 0 ? "\(snapCount) local snapshot(s) holding purgeable space" : "No local snapshots pending",
-                    buttonTitle: "Preview & Prune…",
-                    disabled: snapCount == 0 || vm.isApplying
-                ) {
-                    Task { await vm.openSnapshotsSheet() }
-                }
-
-                SafeActionRow(
-                    title: "Finder Trash",
-                    detail: "Current Trash size: \(report.trashSizeHuman)",
-                    buttonTitle: "Empty Trash…",
-                    disabled: report.trashSizeHuman == "0.00 B" || report.trashSizeHuman == "0 B" || vm.isApplying
-                ) {
-                    vm.openTrashSheet()
-                }
-            }
-        }
-    }
-
-    private func tier2ReviewCard(report: AuditReport) -> some View {
-        let orphans = vm.orphanPreview?.items ?? []
-        let downloads = report.downloadsLarge
-
-        return GlassCard {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Label("Tier 2 · Review Before Removing", systemImage: "checklist")
-                        .font(.headline)
-                        .foregroundStyle(.orange)
-                    Spacer()
-                }
-
-                Divider().opacity(0.35)
-
-                // Orphaned Application Support
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("Orphaned App Support (\(orphans.count))")
-                            .font(.subheadline.weight(.semibold))
-                        Spacer()
-                        if !vm.selectedOrphanTargets.isEmpty {
-                            Button("Remove Selected (\(vm.selectedOrphanTargets.count))…") {
-                                vm.openOrphansSheet()
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .disabled(vm.isApplying)
-                        }
-                    }
-
-                    if orphans.isEmpty {
-                        Text("No orphaned Application Support folders found.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(orphans) { item in
-                            Toggle(isOn: Binding(
-                                get: { vm.selectedOrphanTargets.contains(item.displayName) },
-                                set: { _ in vm.toggleOrphan(item.displayName) }
-                            )) {
-                                HStack {
-                                    Text(item.displayName)
-                                        .font(.callout)
-                                    Spacer()
-                                    Text(item.freed)
-                                        .font(.caption.monospacedDigit())
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            .toggleStyle(.checkbox)
-                        }
-                    }
-                }
-
-                Divider().opacity(0.25)
-
-                // Large Downloads
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("Large Installers in ~/Downloads (\(downloads.count))")
-                            .font(.subheadline.weight(.semibold))
-                        Spacer()
-                        if !vm.selectedDownloadPaths.isEmpty {
-                            Button("Trash Selected (\(vm.selectedDownloadPaths.count))…") {
-                                vm.openDownloadsSheet()
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .disabled(vm.isApplying)
-                        }
-                    }
-
-                    if downloads.isEmpty {
-                        Text("No large .dmg / .pkg / archive installers in Downloads.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(downloads) { dl in
-                            Toggle(isOn: Binding(
-                                get: { vm.selectedDownloadPaths.contains(dl.path) },
-                                set: { _ in vm.toggleDownload(dl.path) }
-                            )) {
-                                HStack {
-                                    Text(dl.fileName)
-                                        .font(.callout)
-                                        .lineLimit(1)
-                                    Spacer()
-                                    Text(dl.size)
-                                        .font(.caption.monospacedDigit())
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            .toggleStyle(.checkbox)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private func tier3ProtectedCard(report: AuditReport) -> some View {
-        GlassCard {
-            VStack(alignment: .leading, spacing: 10) {
-                Label("Tier 3 · Protected Vault", systemImage: "lock.shield.fill")
-                    .font(.headline)
-                    .foregroundStyle(.red)
-
-                Text("Strictly untouchable by any cleanup:")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                Divider().opacity(0.35)
-
-                ProtectedRow(icon: "message.fill", title: "iMessage History", subtitle: "~/Library/Messages (iCloud synced)")
-                ProtectedRow(icon: "gamecontroller.fill", title: "Game Saves", subtitle: "Minecraft, Terraria, GSE Saves")
-                ProtectedRow(icon: "waveform", title: "Voice Memos", subtitle: "Recordings & iCloud Drive")
-                ProtectedRow(
-                    icon: "checkmark.shield.fill",
-                    title: "Adobe Shield",
-                    subtitle: report.adobeShield.isProtected ? "DT.BlockAdobe active · AGM off" : "Check AGM status!"
-                )
-            }
-        }
-    }
-
-    private func topMemoryAppsCard(report: AuditReport) -> some View {
-        GlassCard {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Label("Top Memory Consumers", systemImage: "chart.bar.xaxis")
-                        .font(.headline)
-                    Spacer()
-                    Text("iCloud local: \(report.icloud.localSizeHuman)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Divider().opacity(0.35)
-
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                    ForEach(report.topMemoryApps) { proc in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(proc.app)
-                                    .font(.callout.weight(.medium))
-                                    .lineLimit(1)
-                                Text("\(proc.processes) proc · CPU \(proc.cpu)")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Text(proc.ramMb)
-                                .font(.caption.weight(.semibold).monospacedDigit())
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(Capsule().fill(Color.primary.opacity(0.07)))
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(Color.primary.opacity(0.03))
+                        .rotationEffect(.degrees(busy ? 360 : 0))
+                        .animation(
+                            busy ? .linear(duration: 1.0).repeatForever(autoreverses: false) : .default,
+                            value: busy
                         )
-                    }
+                        .frame(width: 32, height: 32)
+                        .background(
+                            Circle()
+                                .fill(MacHealthPalette.pillBarFill(for: scheme))
+                                .overlay(Circle().strokeBorder(MacHealthPalette.cardBorder(for: scheme), lineWidth: 1))
+                                .shadow(color: MacHealthPalette.cardShadow(for: scheme), radius: 5, x: 0, y: 2)
+                        )
                 }
-            }
-        }
-    }
-}
-
-private struct GlassCard<Content: View>: View {
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        content
-            .padding(16)
-            .background(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(.ultraThinMaterial)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-            )
-    }
-}
-
-private struct SafeActionRow: View {
-    let title: String
-    let detail: String
-    let buttonTitle: String
-    let disabled: Bool
-    let action: () -> Void
-
-    var body: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.callout.weight(.semibold))
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            Button(buttonTitle, action: action)
-                .buttonStyle(.bordered)
-                .disabled(disabled)
-        }
-    }
-}
-
-private struct ProtectedRow: View {
-    let icon: String
-    let title: String
-    let subtitle: String
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: icon)
-                .font(.caption)
-                .foregroundStyle(.red.opacity(0.85))
-                .frame(width: 20)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                    .font(.callout.weight(.medium))
-                Text(subtitle)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                .buttonStyle(.plain)
+                .disabled(busy)
+                .help(busy ? "Scanning…" : "Refresh")
             }
         }
     }
@@ -854,7 +297,7 @@ private struct StatusBannerView: View {
     var body: some View {
         HStack {
             Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(.green)
+                .foregroundStyle(AppTab.overview.accent)
             Text(message)
                 .font(.callout.weight(.medium))
             Spacer()
@@ -864,7 +307,7 @@ private struct StatusBannerView: View {
                 .foregroundStyle(.secondary)
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color.green.opacity(0.12)))
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(AppTab.overview.accent.opacity(0.14)))
     }
 }
 
@@ -875,7 +318,7 @@ private struct ErrorBannerView: View {
     var body: some View {
         HStack {
             Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.red)
+                .foregroundStyle(MacHealthPalette.coral)
             Text(message)
                 .font(.callout)
             Spacer()
@@ -885,7 +328,7 @@ private struct ErrorBannerView: View {
                 .foregroundStyle(.secondary)
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color.red.opacity(0.12)))
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(MacHealthPalette.coral.opacity(0.14)))
     }
 }
 
