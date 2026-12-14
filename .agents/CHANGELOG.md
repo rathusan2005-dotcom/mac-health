@@ -2,6 +2,19 @@
 
 ## 🏆 Official Stable Releases
 
+### 📱 Mac Health v2.0.0 — Mole × Liquid Glass Overhaul, Nested Treemap & Collector 2.0 — *2026-12-14*
+
+Mac Health v1.0.0 and v1.1.0 laid down a rock-solid foundation: parallel native disk scanning, mathematical Vault locks, Finder-authenticated Trash recovery, and a forensic Gemini Advisor you could summon anywhere. Yet beneath that safety engine, the early interface still wore a developer utility skin—flat uniform cards, raw system checkboxes, blank scanning screens, and an austere chrome shell that hid the personality of the app.
+
+Across three rapid `v2.0.0` beta iterations, we rebuilt the visual language from the ground up around **Mole's playful pastel clarity**, **DaisyDisk's tactile spatial polish**, and **Apple Liquid Glass**. Launching the app now feels instant: cached `last-audit.json` snapshots render your Luminous Hero Overview right away under a non-blocking refresh banner (with a pulsing `OverviewSkeletonView` on first launch), beneath a geometrically centered Top Pastel Pill Bar and our custom `AppIcon.icns` dock badge.
+
+Exploration in Space Map has leveled up right alongside it. You can now switch seamlessly between the 3-ring Sunburst and a **GrandPerspective-style nested pastel Treemap** powered by a dedicated squarified layout engine (`TreemapLayout`) that renders individual files as nested bento tiles so multi-gigabyte culprits jump off the screen. And staging those files into **Collector 2.0** finally has both visual delight and zero-hitch speed: an isolated `CollectorBinDockView` drives a spinning purple-rose glow on add and a mint cleanse sweep on clear at a locked 60fps, backed by shallow $O(1)$ `DiskNode` identity checks, compact drag pills, and unclipped floating hover tooltips on every icon control.
+
+- ✨ **Luminous Hero Overview & Instant Startup Caching**: Redesigned Overview around an iridescent mint-lavender-sky hero card with a segmented APFS donut gauge, amber waveform meter in Memory & Swap, `Shield OK` system tile, Top Memory Apps strip with real macOS app icons via `AppIconCache`, and instant `~/Library/Caches/com.rath.MacHealth/last-audit.json` warm boots.
+- ✨ **Nested Pastel Treemap & Collector Bin 2.0**: Added a squarified `TreemapLayout` engine and interactive `TreemapView` with nested folder bento tiles and a `Sunburst | Treemap` pill switcher, paired with an isolated `CollectorBinDockView` featuring demand-started spinning purple-rose add bursts, mint cleanse sweeps, mini staged file icons, and compact drag pills.
+- 🎨 **Sculptural Smart Clean, Instant Tooltips & Custom Icon**: Replaced dense Tier 1 rows with pastel bento tiles (`Stale Caches`, `APFS Snapshots`, `Finder Trash`), redesigned Dusty Apps & Tier 2 rows with responsive `28×28` hit targets, shipped WCAG-AA darkened Light Mode ink (`MacHealthPalette.readableAccent`), rendered inline Markdown in the Advisor drawer, added unclipped floating tooltips via `HoverTooltip.swift`, and bundled `Resources/AppIcon.icns`.
+- ⚙️ **Under the Hood**: Replaced recursive $O(N)$ `DiskNode` comparisons with shallow `revision` UUID equality and $O(1)$ `stagedPaths` tracking, prefix-pruned `stageByPath` lookups, removed hover DFS in `SunburstView`/`TreemapView`, added `TreemapLayoutTests` and `DiskNodeTests` (`17/17` passing), and synced `CFBundleShortVersionString` in `scripts/package-app.sh`.
+
 ### 📱 Mac Health v1.1.0 — Space Map Attach-to-Advisor & Context Menus — *2026-12-13*
 
 One-click Quick Ask (✨) is great when you just want a fast verdict on a mystery folder, but often you already know what you want to ask—like whether a 14 GB cache is tied to a specific project or if an old app left background daemons behind. Mac Health v1.1.0 adds direct **Attach to Advisor** controls across Space Map rows, Sunburst slices, and Dusty Apps so the Advisor drawer locks onto your exact file or folder in Detective Mode and focuses the prompt box for your own custom question.
