@@ -27,6 +27,21 @@ Every destructive operation in Mac Health is gated by explicit user previews and
 ## 🧪 Active Beta & Iterative Updates
 <!-- Ongoing vX.Y.0 BETA N entries (archived here after graduation) -->
 
+### 📱 Mac Health v2.0.0 BETA 2 — Startup Caching, Skeleton UI, Checkboxes & Hover Polish — *2026-12-14*
+
+- **True Header Centering**: Replaced `HStack` spacers in `ContentView.topHeaderBar` with a layered `ZStack` so the floating Top Pastel Pill Bar sits geometrically dead-center regardless of title/button width differences.
+- **Instant Cached Startup & Skeleton UI**: Added local `~/Library/Caches/com.rath.MacHealth/last-audit.json` persistence in `MacHealthViewModel` so subsequent launches render the previous scan immediately beneath a subtle live-refresh banner, plus a pulsing `OverviewSkeletonView` for cold launches with no cache yet.
+- **Smart Clean Checkboxes & Button Hover Polish**: Fixed the Dusty Apps & Tier 2 checkbox hitbox (`28×28` `.contentShape(Rectangle())` + row-body click toggle + border hover highlight), added glow/lift hover states to `SoftPastelButtonStyle` and header pills, and swapped the missing macOS 14 SF Symbol on **Ask Advisor** to `wand.and.stars`.
+
+### 📱 Mac Health v2.0.0 BETA 1 — Mole × Liquid Glass Overhaul, Nested Treemap & Custom Icon — *2026-12-14*
+
+`v1.1.0` nailed the core safety and Gemini Advisor mechanics, but the interface still carried flat uniform cards and raw system checkboxes that felt more like a developer utility than an inviting Mac app. Beta 1 brings the entire **Mole × DaisyDisk × Liquid Glass** visual overhaul to life across adaptive Light and Dark modes, pairs the Sunburst with a GrandPerspective-style nested pastel Treemap, and introduces a custom macOS app icon.
+
+- ✨ **Luminous Hero Overview & Real macOS Icons**: Redesigned Overview around an iridescent mint-lavender-sky hero card with a segmented pastel APFS donut ring, bold SF Pro Rounded free-space readout, an amber vertical-bar waveform meter in Memory & Swap, a `Shield OK` system card, and a Top Memory Apps strip displaying real application icons via `AppIconCache`.
+- ✨ **Nested Pastel Treemap & Collector Glow**: Added a squarified `TreemapLayout` engine and interactive `TreemapView` (nested folder bento cards, hover tooltips, drag-to-Collector, right-click Advisor menus) alongside a `Sunburst | Treemap` switcher, plus upgraded Collector Bin 2.0 with mini staged file icons and demand-started spinning purple-rose add bursts & mint-lavender cleanse sweeps.
+- 🎨 **Sculptural Smart Clean, Adaptive Contrast & Custom Icon**: Replaced dense Tier 1 rows with three pastel bento hero tiles (`Stale Caches`, `APFS Snapshots`, `Finder Trash`), redesigned Dusty Apps & Tier 2 rows with real file icons and pastel age pills, added WCAG-AA darkened Light Mode ink (`MacHealthPalette.readableAccent`), rendered inline Markdown in the Advisor drawer, and bundled `Resources/AppIcon.icns` into `~/Applications/Mac Health.app`.
+- ⚙️ **Under the Hood**: Added `TreemapLayoutTests` (area conservation, non-overlap, nested inset bounds, extreme size skew) and synced `CFBundleShortVersionString` + `CFBundleIconFile` in `scripts/package-app.sh`.
+
 ### 📱 Mac Health v1.0.0 BETA 2 — Mole Pastel Shell & DaisyDisk Space Map — *2026-12-12*
 
 The initial dashboard made system vitals and Tier 1–3 cleanup safe and visual, but it still felt like a dense vertical stack of developer cards—and it couldn't show *which* specific folders or bundles were actually eating gigabytes of disk space. Beta 2 reframed the app around Mole's clean, pastel-accented calmness and DaisyDisk's interactive visual storage breakdown, giving you a tactile way to drill into Home, `/Applications`, and `/Library` and stage clutter safely into a Trash-backed Collector.

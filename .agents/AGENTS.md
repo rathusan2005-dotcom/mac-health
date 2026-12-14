@@ -11,9 +11,10 @@ Native macOS SwiftUI desktop app wrapping the `mac-health` Python CLI engine (`~
 - `Tests/MacHealthCoreTests/`: Swift Testing suite for JSON & derived metric parsing.
 - `scripts/package-app.sh`: Builds release binary and bundles `~/Applications/Mac Health.app` (Dock window, no menu-bar icon).
 
-## Version Source of Truth
-- Code constant: `APP_VERSION` in [`Sources/MacHealthApp/AppVersion.swift`](file:///Users/rath/Documents/GitHub/mac-health/Sources/MacHealthApp/AppVersion.swift) (surfaced in `ContentView.headerBar`).
+## Version Source of Truth & Strict Beta Cadence
+- Code constant: `APP_VERSION` in [`Sources/MacHealthApp/AppVersion.swift`](file:///Users/rath/Documents/GitHub/mac-health/Sources/MacHealthApp/AppVersion.swift) (surfaced in `ContentView.topHeaderBar`).
 - Never infer the active version from `CHANGELOG.md`.
+- **Strict Beta Increment Rule**: During any active Beta cycle, **every single change—no matter how small—warrants a new Beta increment** (`BETA 1` → `BETA 2` → `BETA 3`, …). Always bump `APP_VERSION` in `AppVersion.swift` and insert a corresponding entry at the top of `## 🧪 Active Beta & Iterative Updates` in `.agents/CHANGELOG.md` for every incremental update.
 
 ## Commands
 - Test: `swift test`
