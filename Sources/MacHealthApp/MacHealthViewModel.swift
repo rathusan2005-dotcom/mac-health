@@ -55,6 +55,7 @@ final class MacHealthViewModel {
     private let trashService = CollectorTrashService()
     private var dustyScanID = UUID()
     private var isLoadingPreview = false
+    private var hasStartedInitialRefresh = false
 
     var report: AuditReport?
     var cachePreview: CleanupResponse?
@@ -74,6 +75,20 @@ final class MacHealthViewModel {
     var statusBanner: String?
     var activeSheet: CleanupActionSheet?
 
+    var isShowingCachedData: Bool {
+        report != nil && isScanning
+    }
+
+    init() {
+        loadCachedAudit()
+    }
+
+    func refreshOnLaunchIfNeeded() async {
+        guard !hasStartedInitialRefresh else { return }
+        hasStartedInitialRefresh = true
+        await refreshAll()
+    }
+
     func refreshAll() async {
         guard !isScanning else { return }
         isScanning = true
@@ -90,6 +105,7 @@ final class MacHealthViewModel {
             self.orphanPreview = orphans
             self.snapshotPreview = snaps
             self.lastScanDate = Date()
+            saveCachedAudit(audit)
 
             let validOrphans = Set(orphans.items.map(\.displayName))
             self.selectedOrphanTargets = self.selectedOrphanTargets.intersection(validOrphans)
@@ -246,6 +262,35 @@ final class MacHealthViewModel {
         isApplying = false
         if shouldRefresh {
             await refreshAll()
+        }
+    }
+
+    private static var cacheURL: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Caches/com.rath.MacHealth/last-audit.json")
+    }
+
+    private func loadCachedAudit() {
+        let url = Self.cacheURL
+        guard let data = try? Data(contentsOf: url),
+              let cached = try? JSONDecoder().decode(AuditReport.self, from: data)
+        else { return }
+        self.report = cached
+        if let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+           let modDate = attrs[.modificationDate] as? Date
+        {
+            self.lastScanDate = modDate
+        }
+    }
+
+    private func saveCachedAudit(_ audit: AuditReport) {
+        let url = Self.cacheURL
+        try? FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        if let data = try? JSONEncoder().encode(audit) {
+            try? data.write(to: url, options: .atomic)
         }
     }
 }

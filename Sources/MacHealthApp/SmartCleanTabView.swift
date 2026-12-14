@@ -197,106 +197,13 @@ struct SmartCleanTabView: View {
     }
 
     private func dustySculptedRow(_ item: DustyItem, locationHint: String) -> some View {
-        let isSelected = vm.selectedDustyIDs.contains(item.id)
-        let isNeverOpened = item.daysSinceUsed == nil
-        let ageColor = isNeverOpened ? MacHealthPalette.coral : MacHealthPalette.honey
-        let icon = AppIconCache.shared.icon(forFile: item.url.path)
-
-        return HStack(spacing: 12) {
-            Image(nsImage: icon)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: 34, height: 34)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 8) {
-                    Text(item.name)
-                        .font(.callout.weight(.semibold))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-
-                    Text(item.sizeHuman)
-                        .font(.caption2.weight(.semibold).monospacedDigit())
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(MacHealthPalette.elevatedSubsurface(for: scheme)))
-
-                    Text(item.ageDescription)
-                        .font(.caption2.weight(.semibold))
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(ageColor.opacity(scheme == .dark ? 0.24 : 0.16)))
-                        .foregroundStyle(MacHealthPalette.readableAccent(ageColor, for: scheme))
-                }
-
-                Text(locationHint)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Spacer(minLength: 8)
-
-            Button {
-                onAttachDusty(item)
-            } label: {
-                Image(systemName: "plus.bubble")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(6)
-                    .background(Circle().fill(MacHealthPalette.elevatedSubsurface(for: scheme)))
-            }
-            .buttonStyle(.plain)
-            .help("Attach to Advisor (ask your own question)")
-
-            Button {
-                onQuickAskDusty(item)
-            } label: {
-                Label("Ask Advisor", systemImage: "sparkles")
-                    .font(.caption.weight(.medium))
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 5)
-                    .background(
-                        Capsule()
-                            .fill(MacHealthPalette.elevatedSubsurface(for: scheme))
-                            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
-                    )
-            }
-            .buttonStyle(.plain)
-            .help("Quick Ask Gemini Advisor (Detective Mode)")
-
-            Button {
-                vm.toggleDusty(item.id)
-            } label: {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(
-                            isSelected ? AppTab.smartClean.accent : Color.secondary.opacity(0.4),
-                            lineWidth: 1.5
-                        )
-                        .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(isSelected ? AppTab.smartClean.accent : Color.clear)
-                        )
-                        .frame(width: 20, height: 20)
-                    if isSelected {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(.white)
-                    }
-                }
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(
-                    isSelected
-                        ? AppTab.smartClean.accent.opacity(scheme == .dark ? 0.14 : 0.08)
-                        : MacHealthPalette.elevatedSubsurface(for: scheme)
-                )
+        DustySculptedRowView(
+            item: item,
+            locationHint: locationHint,
+            isSelected: vm.selectedDustyIDs.contains(item.id),
+            onToggle: { vm.toggleDusty(item.id) },
+            onAttach: { onAttachDusty(item) },
+            onQuickAsk: { onQuickAskDusty(item) }
         )
     }
 
@@ -422,12 +329,12 @@ struct SmartCleanTabView: View {
                 ZStack {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .strokeBorder(
-                            isSelected ? accent : Color.secondary.opacity(0.4),
+                            isSelected ? accent : Color.secondary.opacity(0.45),
                             lineWidth: 1.5
                         )
                         .background(
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(isSelected ? accent : Color.clear)
+                                .fill(isSelected ? accent : Color.primary.opacity(0.001))
                         )
                         .frame(width: 20, height: 20)
                     if isSelected {
@@ -436,6 +343,8 @@ struct SmartCleanTabView: View {
                             .foregroundStyle(.white)
                     }
                 }
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }
@@ -451,5 +360,131 @@ struct SmartCleanTabView: View {
         )
         .contentShape(Rectangle())
         .onTapGesture(perform: onToggle)
+    }
+}
+
+private struct DustySculptedRowView: View {
+    @Environment(\.colorScheme) private var scheme
+    @State private var isCheckboxHovered = false
+
+    let item: DustyItem
+    let locationHint: String
+    let isSelected: Bool
+    let onToggle: () -> Void
+    let onAttach: () -> Void
+    let onQuickAsk: () -> Void
+
+    var body: some View {
+        let isNeverOpened = item.daysSinceUsed == nil
+        let ageColor = isNeverOpened ? MacHealthPalette.coral : MacHealthPalette.honey
+        let icon = AppIconCache.shared.icon(forFile: item.url.path)
+
+        HStack(spacing: 12) {
+            HStack(spacing: 12) {
+                Image(nsImage: icon)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 34, height: 34)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        Text(item.name)
+                            .font(.callout.weight(.semibold))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+
+                        Text(item.sizeHuman)
+                            .font(.caption2.weight(.semibold).monospacedDigit())
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(MacHealthPalette.elevatedSubsurface(for: scheme)))
+                            .fixedSize()
+
+                        Text(item.ageDescription)
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(ageColor.opacity(scheme == .dark ? 0.24 : 0.16)))
+                            .foregroundStyle(MacHealthPalette.readableAccent(ageColor, for: scheme))
+                            .fixedSize()
+                    }
+
+                    Text(locationHint)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer(minLength: 8)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onToggle)
+
+            Button(action: onAttach) {
+                Image(systemName: "plus.bubble")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(6)
+                    .background(Circle().fill(MacHealthPalette.elevatedSubsurface(for: scheme)))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .hoverScale(1.08)
+            .help("Attach to Advisor (ask your own question)")
+
+            Button(action: onQuickAsk) {
+                Label("Ask Advisor", systemImage: "sparkles")
+                    .font(.caption.weight(.medium))
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 5)
+                    .background(
+                        Capsule()
+                            .fill(MacHealthPalette.elevatedSubsurface(for: scheme))
+                            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+                    )
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .hoverScale(1.04)
+            .help("Quick Ask Gemini Advisor (Detective Mode)")
+
+            Button(action: onToggle) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(
+                            isSelected
+                                ? AppTab.smartClean.accent
+                                : (isCheckboxHovered ? AppTab.smartClean.accent.opacity(0.75) : Color.secondary.opacity(0.45)),
+                            lineWidth: 1.5
+                        )
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(isSelected ? AppTab.smartClean.accent : Color.primary.opacity(0.001))
+                        )
+                        .frame(width: 20, height: 20)
+                    if isSelected {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(.white)
+                    }
+                }
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { hovering in
+                isCheckboxHovered = hovering
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(
+                    isSelected
+                        ? AppTab.smartClean.accent.opacity(scheme == .dark ? 0.14 : 0.08)
+                        : MacHealthPalette.elevatedSubsurface(for: scheme)
+                )
+        )
     }
 }

@@ -208,12 +208,28 @@ struct FrostedCardModifier: ViewModifier {
 }
 
 struct SoftPastelButtonStyle: ButtonStyle {
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.isEnabled) private var isEnabled
     let accent: Color
     var fullWidth: Bool = false
 
     func makeBody(configuration: Configuration) -> some View {
+        SoftPastelButtonBody(
+            configuration: configuration,
+            accent: accent,
+            fullWidth: fullWidth
+        )
+    }
+}
+
+private struct SoftPastelButtonBody: View {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var isHovered = false
+
+    let configuration: ButtonStyle.Configuration
+    let accent: Color
+    let fullWidth: Bool
+
+    var body: some View {
         configuration.label
             .font(.callout.weight(.semibold))
             .foregroundStyle(textColor)
@@ -222,15 +238,27 @@ struct SoftPastelButtonStyle: ButtonStyle {
             .padding(.vertical, 9)
             .background(
                 Capsule()
-                    .fill(accent.opacity(fillOpacity(isPressed: configuration.isPressed)))
+                    .fill(accent.opacity(fillOpacity))
                     .overlay(
                         Capsule()
-                            .strokeBorder(accent.opacity(scheme == .dark ? 0.36 : 0.25), lineWidth: 1)
+                            .strokeBorder(accent.opacity(borderOpacity), lineWidth: 1)
                     )
             )
-            .scaleEffect(configuration.isPressed ? 0.98 : 1.0)
+            .contentShape(Capsule())
+            .shadow(
+                color: isHovered && isEnabled
+                    ? accent.opacity(scheme == .dark ? 0.32 : 0.22)
+                    : .clear,
+                radius: 8,
+                y: 2
+            )
+            .scaleEffect(configuration.isPressed ? 0.97 : (isHovered && isEnabled ? 1.025 : 1.0))
             .opacity(isEnabled ? 1.0 : 0.45)
             .animation(.spring(response: 0.22, dampingFraction: 0.78), value: configuration.isPressed)
+            .animation(.easeOut(duration: 0.15), value: isHovered)
+            .onHover { hovering in
+                isHovered = hovering
+            }
     }
 
     private var textColor: Color {
@@ -239,14 +267,42 @@ struct SoftPastelButtonStyle: ButtonStyle {
             : MacHealthPalette.readableAccent(accent, for: scheme)
     }
 
-    private func fillOpacity(isPressed: Bool) -> Double {
+    private var fillOpacity: Double {
         let base = scheme == .dark ? 0.26 : 0.16
-        return isPressed ? base + 0.10 : base
+        if configuration.isPressed { return base + 0.14 }
+        if isHovered && isEnabled { return base + 0.10 }
+        return base
+    }
+
+    private var borderOpacity: Double {
+        let base = scheme == .dark ? 0.36 : 0.25
+        if isHovered && isEnabled { return min(0.85, base + 0.25) }
+        return base
+    }
+}
+
+struct HoverScaleModifier: ViewModifier {
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var isHovered = false
+    var scale: CGFloat = 1.03
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(isHovered && isEnabled ? scale : 1.0)
+            .brightness(isHovered && isEnabled ? 0.04 : 0)
+            .animation(.easeOut(duration: 0.14), value: isHovered)
+            .onHover { hovering in
+                isHovered = hovering
+            }
     }
 }
 
 extension View {
     func frostedCard(accent: Color? = nil, padding: CGFloat = 18, cornerRadius: CGFloat = 18) -> some View {
         modifier(FrostedCardModifier(accent: accent, padding: padding, cornerRadius: cornerRadius))
+    }
+
+    func hoverScale(_ scale: CGFloat = 1.03) -> some View {
+        modifier(HoverScaleModifier(scale: scale))
     }
 }

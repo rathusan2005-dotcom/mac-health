@@ -74,7 +74,7 @@ struct OverviewTabView: View {
                     Button {
                         onAskGemini()
                     } label: {
-                        Label("Ask Advisor", systemImage: "bubble.left.and.sparkles.fill")
+                        Label("Ask Advisor", systemImage: "wand.and.stars")
                     }
                     .buttonStyle(SoftPastelButtonStyle(accent: AppTab.overview.accent))
                 }
@@ -384,6 +384,87 @@ private struct MemoryWaveformMeter: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
+struct OverviewSkeletonView: View {
+    @Environment(\.colorScheme) private var scheme
+    @State private var pulse = false
+
+    var body: some View {
+        let block = MacHealthPalette.elevatedSubsurface(for: scheme)
+        let cardOpacity = pulse ? 0.55 : 0.92
+
+        VStack(alignment: .leading, spacing: 18) {
+            // Hero Skeleton
+            HStack(spacing: 28) {
+                Circle()
+                    .stroke(block, lineWidth: 14)
+                    .frame(width: 120, height: 120)
+                    .padding(6)
+
+                VStack(alignment: .leading, spacing: 12) {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(block)
+                        .frame(width: 210, height: 32)
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(block)
+                        .frame(width: 310, height: 14)
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(block)
+                        .frame(width: 240, height: 14)
+                    HStack(spacing: 10) {
+                        Capsule().fill(block).frame(width: 145, height: 34)
+                        Capsule().fill(block).frame(width: 120, height: 34)
+                        Capsule().fill(block).frame(width: 120, height: 34)
+                    }
+                    .padding(.top, 4)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(24)
+            .background(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .fill(MacHealthPalette.cardFill(for: scheme))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 22, style: .continuous)
+                            .strokeBorder(MacHealthPalette.cardBorder(for: scheme), lineWidth: 1)
+                    )
+            )
+
+            // 2-column Bento Skeleton
+            HStack(spacing: 16) {
+                ForEach(0..<2, id: \.self) { _ in
+                    VStack(alignment: .leading, spacing: 12) {
+                        RoundedRectangle(cornerRadius: 6).fill(block).frame(width: 130, height: 14)
+                        RoundedRectangle(cornerRadius: 8).fill(block).frame(width: 180, height: 24)
+                        RoundedRectangle(cornerRadius: 6).fill(block).frame(height: 18)
+                        RoundedRectangle(cornerRadius: 6).fill(block).frame(width: 210, height: 12)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frostedCard()
+                }
+            }
+
+            // Top Apps Skeleton
+            VStack(alignment: .leading, spacing: 14) {
+                RoundedRectangle(cornerRadius: 6).fill(block).frame(width: 160, height: 16)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 5), spacing: 12) {
+                    ForEach(0..<5, id: \.self) { _ in
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(block)
+                            .frame(height: 76)
+                    }
+                }
+            }
+            .frostedCard()
+        }
+        .opacity(cardOpacity)
+        .onAppear {
+            withAnimation(.easeInOut(duration: 0.95).repeatForever(autoreverses: true)) {
+                pulse = true
+            }
         }
     }
 }

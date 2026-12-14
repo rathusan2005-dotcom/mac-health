@@ -65,6 +65,23 @@ struct ContentView: View {
                                     }
                                 }
 
+                                if vm.isShowingCachedData {
+                                    HStack(spacing: 8) {
+                                        ProgressView()
+                                            .controlSize(.small)
+                                        Text("Showing your last scan · Refreshing live macOS vitals in the background…")
+                                            .font(.caption.weight(.medium))
+                                            .foregroundStyle(.secondary)
+                                        Spacer()
+                                    }
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 8)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .fill(MacHealthPalette.elevatedSubsurface(for: scheme))
+                                    )
+                                }
+
                                 if let report = vm.report {
                                     switch selectedTab {
                                     case .overview:
@@ -108,14 +125,7 @@ struct ContentView: View {
                                         EmptyView()
                                     }
                                 } else if vm.isScanning {
-                                    VStack(spacing: 14) {
-                                        ProgressView()
-                                            .controlSize(.large)
-                                        Text("Running macOS health audit…")
-                                            .font(.headline)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    .frame(maxWidth: .infinity, minHeight: 360)
+                                    OverviewSkeletonView()
                                 }
                             }
                             .padding(24)
@@ -145,9 +155,7 @@ struct ContentView: View {
         }
         .frame(minWidth: advisorVM.isOpen ? 1200 : 940, minHeight: 680)
         .task {
-            if vm.report == nil {
-                await vm.refreshAll()
-            }
+            await vm.refreshOnLaunchIfNeeded()
         }
         .sheet(item: $vm.activeSheet) { sheet in
             ConfirmationSheet(
@@ -161,24 +169,97 @@ struct ContentView: View {
     }
 
     private var topHeaderBar: some View {
-        HStack(alignment: .center, spacing: 16) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("Mac Health")
-                    .font(.title3.weight(.bold))
-                    .lineLimit(1)
-                Text(APP_VERSION)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(MacHealthPalette.elevatedSubsurface(for: scheme), in: Capsule())
-                    .lineLimit(1)
+        ZStack {
+            HStack(alignment: .center) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("Mac Health")
+                        .font(.title3.weight(.bold))
+                        .lineLimit(1)
+                    Text(APP_VERSION)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(MacHealthPalette.elevatedSubsurface(for: scheme), in: Capsule())
+                        .lineLimit(1)
+                }
+                .fixedSize()
+
+                Spacer(minLength: 16)
+
+                HStack(spacing: 8) {
+                    Button {
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                            advisorVM.toggleDrawer()
+                        }
+                    } label: {
+                        Label("Advisor", systemImage: "sparkles")
+                            .font(.callout.weight(.semibold))
+                            .foregroundStyle(
+                                advisorVM.isOpen
+                                    ? MacHealthPalette.readableAccent(AppTab.spaceMap.accent, for: scheme)
+                                    : .primary
+                            )
+                            .lineLimit(1)
+                            .fixedSize()
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(
+                                Capsule()
+                                    .fill(
+                                        advisorVM.isOpen
+                                            ? AppTab.spaceMap.accent.opacity(scheme == .dark ? 0.24 : 0.16)
+                                            : MacHealthPalette.pillBarFill(for: scheme)
+                                    )
+                                    .overlay(
+                                        Capsule()
+                                            .strokeBorder(
+                                                advisorVM.isOpen
+                                                    ? AppTab.spaceMap.accent.opacity(0.45)
+                                                    : MacHealthPalette.cardBorder(for: scheme),
+                                                lineWidth: 1
+                                            )
+                                    )
+                                    .shadow(color: MacHealthPalette.cardShadow(for: scheme), radius: 6, x: 0, y: 2)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .hoverScale(1.03)
+                    .keyboardShortcut("j", modifiers: .command)
+                    .help("Toggle Gemini Advisor (⌘J)")
+
+                    let busy = selectedTab == .spaceMap ? spaceMapVM.isScanning : vm.isScanning
+                    Button {
+                        if selectedTab == .spaceMap {
+                            spaceMapVM.startScan()
+                        } else {
+                            Task { await vm.refreshAll() }
+                        }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.callout.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .rotationEffect(.degrees(busy ? 360 : 0))
+                            .animation(
+                                busy ? .linear(duration: 1.0).repeatForever(autoreverses: false) : .default,
+                                value: busy
+                            )
+                            .frame(width: 32, height: 32)
+                            .background(
+                                Circle()
+                                    .fill(MacHealthPalette.pillBarFill(for: scheme))
+                                    .overlay(Circle().strokeBorder(MacHealthPalette.cardBorder(for: scheme), lineWidth: 1))
+                                    .shadow(color: MacHealthPalette.cardShadow(for: scheme), radius: 5, x: 0, y: 2)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .hoverScale(1.06)
+                    .disabled(busy)
+                    .help(busy ? "Scanning…" : "Refresh")
+                }
             }
-            .fixedSize()
 
-            Spacer(minLength: 8)
-
-            // Centered Floating Top Pastel Pill Bar
+            // Geometrically dead-center Floating Top Pastel Pill Bar
             HStack(spacing: 4) {
                 ForEach(AppTab.allCases) { tab in
                     let isActive = selectedTab == tab
@@ -226,77 +307,6 @@ struct ContentView: View {
                     )
                     .shadow(color: MacHealthPalette.cardShadow(for: scheme), radius: 8, x: 0, y: 2)
             )
-
-            Spacer(minLength: 8)
-
-            HStack(spacing: 8) {
-                Button {
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                        advisorVM.toggleDrawer()
-                    }
-                } label: {
-                    Label("Advisor", systemImage: "sparkles")
-                        .font(.callout.weight(.semibold))
-                        .foregroundStyle(
-                            advisorVM.isOpen
-                                ? MacHealthPalette.readableAccent(AppTab.spaceMap.accent, for: scheme)
-                                : .primary
-                        )
-                        .lineLimit(1)
-                        .fixedSize()
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .background(
-                            Capsule()
-                                .fill(
-                                    advisorVM.isOpen
-                                        ? AppTab.spaceMap.accent.opacity(scheme == .dark ? 0.24 : 0.16)
-                                        : MacHealthPalette.pillBarFill(for: scheme)
-                                )
-                                .overlay(
-                                    Capsule()
-                                        .strokeBorder(
-                                            advisorVM.isOpen
-                                                ? AppTab.spaceMap.accent.opacity(0.45)
-                                                : MacHealthPalette.cardBorder(for: scheme),
-                                            lineWidth: 1
-                                        )
-                                )
-                                .shadow(color: MacHealthPalette.cardShadow(for: scheme), radius: 6, x: 0, y: 2)
-                        )
-                }
-                .buttonStyle(.plain)
-                .keyboardShortcut("j", modifiers: .command)
-                .help("Toggle Gemini Advisor (⌘J)")
-
-                let busy = selectedTab == .spaceMap ? spaceMapVM.isScanning : vm.isScanning
-                Button {
-                    if selectedTab == .spaceMap {
-                        spaceMapVM.startScan()
-                    } else {
-                        Task { await vm.refreshAll() }
-                    }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.callout.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .rotationEffect(.degrees(busy ? 360 : 0))
-                        .animation(
-                            busy ? .linear(duration: 1.0).repeatForever(autoreverses: false) : .default,
-                            value: busy
-                        )
-                        .frame(width: 32, height: 32)
-                        .background(
-                            Circle()
-                                .fill(MacHealthPalette.pillBarFill(for: scheme))
-                                .overlay(Circle().strokeBorder(MacHealthPalette.cardBorder(for: scheme), lineWidth: 1))
-                                .shadow(color: MacHealthPalette.cardShadow(for: scheme), radius: 5, x: 0, y: 2)
-                        )
-                }
-                .buttonStyle(.plain)
-                .disabled(busy)
-                .help(busy ? "Scanning…" : "Refresh")
-            }
         }
     }
 }
