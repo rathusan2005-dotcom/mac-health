@@ -93,6 +93,27 @@ enum MacHealthPalette {
             ? Color(red: 0.14, green: 0.16, blue: 0.23).opacity(0.88)
             : Color.white.opacity(0.94)
     }
+
+    /// Returns a WCAG-AA darkened jewel ink in Light Mode, or the luminous pastel in Dark Mode.
+    static func readableAccent(_ accent: Color, for scheme: ColorScheme) -> Color {
+        guard scheme == .light else { return accent }
+        switch accent {
+        case mint:
+            return Color(red: 0.05, green: 0.42, blue: 0.29) // #0D6B4A
+        case lavender:
+            return Color(red: 0.31, green: 0.20, blue: 0.70) // #4F33B3
+        case sky:
+            return Color(red: 0.03, green: 0.37, blue: 0.54) // #085E8A
+        case rose:
+            return Color(red: 0.62, green: 0.12, blue: 0.35) // #9E1F59
+        case coral:
+            return Color(red: 0.65, green: 0.20, blue: 0.16) // #A63329
+        case honey:
+            return Color(red: 0.54, green: 0.33, blue: 0.00) // #8A5400
+        default:
+            return TreemapPalette.darkInk
+        }
+    }
 }
 
 enum SunburstPalette {
@@ -213,7 +234,9 @@ struct SoftPastelButtonStyle: ButtonStyle {
     }
 
     private var textColor: Color {
-        scheme == .dark ? .white.opacity(0.95) : accent.opacity(0.95)
+        scheme == .dark
+            ? .white.opacity(0.95)
+            : MacHealthPalette.readableAccent(accent, for: scheme)
     }
 
     private func fillOpacity(isPressed: Bool) -> Double {

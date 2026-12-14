@@ -32,7 +32,7 @@ struct SpaceMapView: View {
     @State private var clearSweepAngle: Double = 0
     @State private var clearBurstIntensity: Double = 0
     @State private var collectorScale: CGFloat = 1.0
-    @State private var previousStagedCount: Int = 0
+    @State private var glowTask: Task<Void, Never>?
 
     var body: some View {
         VStack(spacing: 14) {
@@ -101,13 +101,11 @@ struct SpaceMapView: View {
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 16)
-        .onAppear {
-            previousStagedCount = vm.stagedNodes.count
+        .onDisappear {
+            glowTask?.cancel()
+            glowTask = nil
         }
-        .onChange(of: vm.stagedNodes.count) { _, newCount in
-            let oldCount = previousStagedCount
-            previousStagedCount = newCount
-
+        .onChange(of: vm.stagedNodes.count) { oldCount, newCount in
             if newCount == 0 {
                 showStagedPopover = false
             }
@@ -170,10 +168,10 @@ struct SpaceMapView: View {
                 }
             }
             .frostedCard(accent: AppTab.spaceMap.accent, padding: 16)
-            .frame(minWidth: 340, maxWidth: .infinity, maxHeight: .infinity)
+            .frame(minWidth: 310, maxWidth: .infinity, maxHeight: .infinity)
 
             rankedListCard(current: current)
-                .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
+                .frame(minWidth: 330, maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -208,7 +206,7 @@ struct SpaceMapView: View {
                             .font(.caption2.weight(.semibold))
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(AppTab.spaceMap.accent)
+                    .foregroundStyle(MacHealthPalette.readableAccent(AppTab.spaceMap.accent, for: scheme))
                 }
                 Spacer()
                 Text("Click block to zoom · Right-click for Advisor · Drag to Collector")
@@ -307,6 +305,7 @@ struct SpaceMapView: View {
                         let active = visualizationMode == mode
                         Button {
                             withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
+                                vm.hoveredNodeID = nil
                                 visualizationMode = mode
                             }
                         } label: {
@@ -544,7 +543,7 @@ struct SpaceMapView: View {
                                     .padding(.horizontal, 7)
                                     .padding(.vertical, 2)
                                     .background(Capsule().fill(roseGlow.opacity(0.22)))
-                                    .foregroundStyle(roseGlow)
+                                    .foregroundStyle(MacHealthPalette.readableAccent(AppTab.vault.accent, for: scheme))
                             }
                             Text("Click to inspect · Moves to macOS Trash (recoverable)")
                                 .font(.caption2)
@@ -738,17 +737,23 @@ struct SpaceMapView: View {
     }
 
     private func triggerAddGlowSweep() {
+        glowTask?.cancel()
+        clearBurstIntensity = 0.0
         addBurstIntensity = 1.0
         withAnimation(.easeInOut(duration: 0.85)) {
             glowSpinAngle += 360
         }
-        withAnimation(.easeOut(duration: 0.85)) {
-            addBurstIntensity = 0.0
-        }
         withAnimation(.spring(response: 0.24, dampingFraction: 0.58)) {
             collectorScale = 1.014
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+        glowTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(32))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.82)) {
+                addBurstIntensity = 0.0
+            }
+            try? await Task.sleep(for: .milliseconds(140))
+            guard !Task.isCancelled else { return }
             withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) {
                 collectorScale = 1.0
             }
@@ -756,12 +761,19 @@ struct SpaceMapView: View {
     }
 
     private func triggerClearSweep() {
+        glowTask?.cancel()
+        addBurstIntensity = 0.0
         clearBurstIntensity = 1.0
+        collectorScale = 1.0
         withAnimation(.easeInOut(duration: 0.65)) {
             clearSweepAngle -= 240
         }
-        withAnimation(.easeOut(duration: 0.65)) {
-            clearBurstIntensity = 0.0
+        glowTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(32))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.65)) {
+                clearBurstIntensity = 0.0
+            }
         }
     }
 

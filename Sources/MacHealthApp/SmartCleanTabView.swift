@@ -227,7 +227,7 @@ struct SmartCleanTabView: View {
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
                         .background(Capsule().fill(ageColor.opacity(scheme == .dark ? 0.24 : 0.16)))
-                        .foregroundStyle(ageColor)
+                        .foregroundStyle(MacHealthPalette.readableAccent(ageColor, for: scheme))
                 }
 
                 Text(locationHint)
@@ -308,7 +308,7 @@ struct SmartCleanTabView: View {
             HStack {
                 Label("Orphaned App Support & Large Installers", systemImage: "checklist")
                     .font(.headline)
-                    .foregroundStyle(MacHealthPalette.honey)
+                    .foregroundStyle(MacHealthPalette.readableAccent(MacHealthPalette.honey, for: scheme))
                 Spacer()
                 Text("Review before removing")
                     .font(.caption)

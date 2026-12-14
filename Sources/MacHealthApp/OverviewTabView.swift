@@ -143,8 +143,13 @@ struct OverviewTabView: View {
                 Text("Swap: \(swap.usedText)")
                     .font(.title2.weight(.bold).monospacedDigit())
                 Text(isOptimal ? "· Optimal" : "· Active")
-                    .font(.callout.weight(.medium))
-                    .foregroundStyle(isOptimal ? AppTab.overview.accent : MacHealthPalette.honey)
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(
+                        MacHealthPalette.readableAccent(
+                            isOptimal ? AppTab.overview.accent : MacHealthPalette.honey,
+                            for: scheme
+                        )
+                    )
             }
 
             MemoryWaveformMeter(ratio: pressureRatio)
@@ -183,7 +188,12 @@ struct OverviewTabView: View {
                     .background(
                         Capsule().fill((shieldOK ? AppTab.overview.accent : MacHealthPalette.coral).opacity(0.18))
                     )
-                    .foregroundStyle(shieldOK ? AppTab.overview.accent : MacHealthPalette.coral)
+                    .foregroundStyle(
+                        MacHealthPalette.readableAccent(
+                            shieldOK ? AppTab.overview.accent : MacHealthPalette.coral,
+                            for: scheme
+                        )
+                    )
             }
 
             Text(shieldOK ? "Active Protection" : "Shield Attention Needed")
@@ -199,7 +209,11 @@ struct OverviewTabView: View {
                     systemImage: uptime.recommendRestart ? "arrow.clockwise.circle" : "battery.75percent"
                 )
                 .font(.caption)
-                .foregroundStyle(uptime.recommendRestart ? MacHealthPalette.honey : .secondary)
+                .foregroundStyle(
+                    uptime.recommendRestart
+                        ? MacHealthPalette.readableAccent(MacHealthPalette.honey, for: scheme)
+                        : .secondary
+                )
                 .lineLimit(1)
                 Spacer()
             }

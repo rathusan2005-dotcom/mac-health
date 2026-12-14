@@ -21,6 +21,6 @@ struct MacHealthApp: App {
             ContentView()
         }
         .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 920, height: 720)
+        .defaultSize(width: 980, height: 720)
     }
 }

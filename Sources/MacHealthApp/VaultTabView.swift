@@ -108,7 +108,7 @@ struct VaultTabView: View {
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
                     .background(Capsule().fill(badgeColor.opacity(0.16)))
-                    .foregroundStyle(badgeColor)
+                    .foregroundStyle(MacHealthPalette.readableAccent(badgeColor, for: scheme))
             }
 
             Text(path)

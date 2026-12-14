@@ -205,7 +205,7 @@ struct AdvisorDrawerView: View {
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)
                         .background(Capsule().fill(AppTab.spaceMap.accent.opacity(0.2)))
-                        .foregroundStyle(AppTab.spaceMap.accent)
+                        .foregroundStyle(MacHealthPalette.readableAccent(AppTab.spaceMap.accent, for: scheme))
                 }
                 Text("\(node.sizeHuman) · \(node.url.path)")
                     .font(.caption2.monospaced())
@@ -300,7 +300,7 @@ struct AdvisorDrawerView: View {
                     if msg.usedDetectiveMode {
                         Label("Detective Mode", systemImage: "magnifyingglass")
                             .font(.caption2.weight(.semibold))
-                            .foregroundStyle(AppTab.spaceMap.accent)
+                            .foregroundStyle(MacHealthPalette.readableAccent(AppTab.spaceMap.accent, for: scheme))
                     }
                     markdownText(msg.text)
                         .font(.callout)
@@ -371,14 +371,14 @@ struct AdvisorDrawerView: View {
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 2)
                                     .background(Capsule().fill(AppTab.overview.accent.opacity(0.18)))
-                                    .foregroundStyle(AppTab.overview.accent)
+                                    .foregroundStyle(MacHealthPalette.readableAccent(AppTab.overview.accent, for: scheme))
                             } else {
                                 Text("Review")
                                     .font(.caption2.weight(.semibold))
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 2)
                                     .background(Capsule().fill(Color.orange.opacity(0.18)))
-                                    .foregroundStyle(.orange)
+                                    .foregroundStyle(MacHealthPalette.readableAccent(MacHealthPalette.honey, for: scheme))
                             }
                         }
                     }

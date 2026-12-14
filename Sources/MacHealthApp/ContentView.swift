@@ -143,7 +143,7 @@ struct ContentView: View {
                 }
             }
         }
-        .frame(minWidth: advisorVM.isOpen ? 1160 : 940, minHeight: 680)
+        .frame(minWidth: advisorVM.isOpen ? 1200 : 940, minHeight: 680)
         .task {
             if vm.report == nil {
                 await vm.refreshAll()
@@ -165,13 +165,16 @@ struct ContentView: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("Mac Health")
                     .font(.title3.weight(.bold))
+                    .lineLimit(1)
                 Text(APP_VERSION)
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
                     .background(MacHealthPalette.elevatedSubsurface(for: scheme), in: Capsule())
+                    .lineLimit(1)
             }
+            .fixedSize()
 
             Spacer(minLength: 8)
 
@@ -192,8 +195,10 @@ struct ContentView: View {
                             Text(tab.title)
                                 .font(.callout.weight(isActive ? .semibold : .medium))
                                 .foregroundStyle(isActive ? .primary : .secondary)
+                                .lineLimit(1)
                         }
-                        .padding(.horizontal, 14)
+                        .fixedSize()
+                        .padding(.horizontal, 12)
                         .padding(.vertical, 7)
                         .background {
                             if isActive {
@@ -232,8 +237,14 @@ struct ContentView: View {
                 } label: {
                     Label("Advisor", systemImage: "sparkles")
                         .font(.callout.weight(.semibold))
-                        .foregroundStyle(advisorVM.isOpen ? AppTab.spaceMap.accent : .primary)
-                        .padding(.horizontal, 13)
+                        .foregroundStyle(
+                            advisorVM.isOpen
+                                ? MacHealthPalette.readableAccent(AppTab.spaceMap.accent, for: scheme)
+                                : .primary
+                        )
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.horizontal, 12)
                         .padding(.vertical, 7)
                         .background(
                             Capsule()
