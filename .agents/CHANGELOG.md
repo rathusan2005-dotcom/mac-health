@@ -27,6 +27,11 @@ Every destructive operation in Mac Health is gated by explicit user previews and
 ## 🧪 Active Beta & Iterative Updates
 <!-- Ongoing vX.Y.0 BETA N entries (archived here after graduation) -->
 
+### 📱 Mac Health v2.0.0 BETA 3 — Collector Performance Fix & Instant Icon Tooltips — *2026-12-14*
+
+- **Eliminated Collector Freeze & Stuck Drag Previews**: Replaced recursive $O(N)$ `DiskNode` `Equatable`/`Hashable` diffs with shallow `revision` UUID equality, added $O(1)$ `stagedPaths` lookup and prefix-pruned `stageByPath` lookup in `SpaceMapViewModel`, removed synchronous hover DFS in `SunburstView`/`TreemapView`, added compact capsule `.draggable` previews, and isolated `CollectorBinDockView` so the purple-rose glow animates at 60fps without re-diffing the 100k+ node tree.
+- **Instant Floating Icon Tooltips (`HoverTooltip.swift`)**: Added an unclipped non-activating `NSPanel` tooltip presenter (~110ms hover delay) and `ActionIconButton` controls across Space Map rows, Dusty rows, Collector popover, and header actions.
+
 ### 📱 Mac Health v2.0.0 BETA 2 — Startup Caching, Skeleton UI, Checkboxes & Hover Polish — *2026-12-14*
 
 - **True Header Centering**: Replaced `HStack` spacers in `ContentView.topHeaderBar` with a layered `ZStack` so the floating Top Pastel Pill Bar sits geometrically dead-center regardless of title/button width differences.

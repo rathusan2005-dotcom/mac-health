@@ -33,7 +33,10 @@ struct SunburstView: View {
 
     private var activeHoveredNode: DiskNode? {
         guard let id = hoveredNodeID else { return nil }
-        return findNode(id: id, in: root)
+        if let segMatch = segments.first(where: { $0.node?.id == id })?.node {
+            return segMatch
+        }
+        return root.children.first(where: { $0.id == id })
     }
 
     private var activeHoveredOther: SunburstSegment? {
@@ -411,15 +414,5 @@ struct SunburstView: View {
                 )
             )
         }
-    }
-
-    private func findNode(id: URL, in node: DiskNode) -> DiskNode? {
-        if node.id == id { return node }
-        for child in node.children {
-            if let found = findNode(id: id, in: child) {
-                return found
-            }
-        }
-        return nil
     }
 }

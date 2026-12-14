@@ -420,7 +420,10 @@ private struct DustySculptedRowView: View {
             .contentShape(Rectangle())
             .onTapGesture(perform: onToggle)
 
-            Button(action: onAttach) {
+            Button {
+                InstantTooltipPresenter.shared.hideAll()
+                onAttach()
+            } label: {
                 Image(systemName: "plus.bubble")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -430,9 +433,12 @@ private struct DustySculptedRowView: View {
             }
             .buttonStyle(.plain)
             .hoverScale(1.08)
-            .help("Attach to Advisor (ask your own question)")
+            .instantTooltip("Attach to Advisor Chat")
 
-            Button(action: onQuickAsk) {
+            Button {
+                InstantTooltipPresenter.shared.hideAll()
+                onQuickAsk()
+            } label: {
                 Label("Ask Advisor", systemImage: "sparkles")
                     .font(.caption.weight(.medium))
                     .padding(.horizontal, 11)
@@ -446,9 +452,12 @@ private struct DustySculptedRowView: View {
             }
             .buttonStyle(.plain)
             .hoverScale(1.04)
-            .help("Quick Ask Gemini Advisor (Detective Mode)")
+            .instantTooltip("Quick Ask Gemini Advisor")
 
-            Button(action: onToggle) {
+            Button {
+                InstantTooltipPresenter.shared.hideAll()
+                onToggle()
+            } label: {
                 ZStack {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .strokeBorder(
@@ -475,6 +484,7 @@ private struct DustySculptedRowView: View {
             .onHover { hovering in
                 isCheckboxHovered = hovering
             }
+            .instantTooltip(isSelected ? "Deselect for Cleanup" : "Select for Cleanup")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)

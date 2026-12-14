@@ -23,16 +23,6 @@ struct SpaceMapView: View {
     let onAskAdvisor: (DiskNode) -> Void
 
     @State private var visualizationMode: SpaceMapVisualizationMode = .sunburst
-    @State private var isDropTargeted = false
-    @State private var showStagedPopover = false
-
-    // Demand-started Collector Bin animations (zero idle loops)
-    @State private var glowSpinAngle: Double = 0
-    @State private var addBurstIntensity: Double = 0
-    @State private var clearSweepAngle: Double = 0
-    @State private var clearBurstIntensity: Double = 0
-    @State private var collectorScale: CGFloat = 1.0
-    @State private var glowTask: Task<Void, Never>?
 
     var body: some View {
         VStack(spacing: 14) {
@@ -97,25 +87,25 @@ struct SpaceMapView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
-            collectorBinBar
+            CollectorBinDockView(
+                stagedNodes: vm.stagedNodes,
+                stagedTotalHuman: vm.stagedTotalHuman,
+                onStagePath: { path in
+                    vm.stageByPath(path) == nil
+                },
+                onUnstage: { url in
+                    vm.unstage(url)
+                },
+                onClear: {
+                    vm.clearStaged()
+                },
+                onReviewTrash: {
+                    vm.showCollectorSheet = true
+                }
+            )
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 16)
-        .onDisappear {
-            glowTask?.cancel()
-            glowTask = nil
-        }
-        .onChange(of: vm.stagedNodes.count) { oldCount, newCount in
-            if newCount == 0 {
-                showStagedPopover = false
-            }
-
-            if newCount > oldCount {
-                triggerAddGlowSweep()
-            } else if oldCount > 0 && newCount == 0 {
-                triggerClearSweep()
-            }
-        }
         .sheet(isPresented: $vm.showCollectorSheet) {
             CollectorConfirmationSheet(
                 nodes: vm.stagedNodes,
@@ -480,15 +470,46 @@ struct SpaceMapView: View {
         .frostedCard(accent: AppTab.spaceMap.accent)
     }
 
-    // MARK: - Collector Bin Dock 2.0 with Demand-Started Animated Purple-Rose Glow
+    private func pickCustomFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Scan Folder"
+        if panel.runModal() == .OK, let url = panel.url {
+            vm.startScan(scope: .custom(url))
+        }
+    }
+}
 
-    private var collectorBinBar: some View {
-        let hasStaged = !vm.stagedNodes.isEmpty
+// MARK: - Isolated Collector Bin Dock 2.0 with Demand-Started Purple-Rose Glow
+
+private struct CollectorBinDockView: View {
+    @Environment(\.colorScheme) private var scheme
+
+    let stagedNodes: [DiskNode]
+    let stagedTotalHuman: String
+    let onStagePath: (String) -> Bool
+    let onUnstage: (URL) -> Void
+    let onClear: () -> Void
+    let onReviewTrash: () -> Void
+
+    @State private var isDropTargeted = false
+    @State private var showStagedPopover = false
+    @State private var glowSpinAngle: Double = 0
+    @State private var addBurstIntensity: Double = 0
+    @State private var clearSweepAngle: Double = 0
+    @State private var clearBurstIntensity: Double = 0
+    @State private var collectorScale: CGFloat = 1.0
+    @State private var glowTask: Task<Void, Never>?
+
+    var body: some View {
+        let hasStaged = !stagedNodes.isEmpty
         let purpleGlow = Color(red: 0.68, green: 0.50, blue: 0.99)
         let roseGlow = Color(red: 0.96, green: 0.45, blue: 0.78)
         let indigoGlow = Color(red: 0.52, green: 0.65, blue: 0.99)
 
-        return HStack(spacing: 14) {
+        HStack(spacing: 14) {
             ZStack {
                 Circle()
                     .fill(
@@ -536,9 +557,9 @@ struct SpaceMapView: View {
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 1) {
                             HStack(spacing: 6) {
-                                Text("Collector · \(vm.stagedNodes.count) item\(vm.stagedNodes.count == 1 ? "" : "s")")
+                                Text("Collector · \(stagedNodes.count) item\(stagedNodes.count == 1 ? "" : "s")")
                                     .font(.callout.weight(.semibold))
-                                Text(vm.stagedTotalHuman)
+                                Text(stagedTotalHuman)
                                     .font(.caption.weight(.bold).monospacedDigit())
                                     .padding(.horizontal, 7)
                                     .padding(.vertical, 2)
@@ -552,7 +573,7 @@ struct SpaceMapView: View {
 
                         // Mini native file/app icons for up to 5 staged items
                         HStack(spacing: -4) {
-                            ForEach(vm.stagedNodes.prefix(5)) { node in
+                            ForEach(stagedNodes.prefix(5)) { node in
                                 Image(nsImage: AppIconCache.shared.icon(forFile: node.url.path))
                                     .resizable()
                                     .interpolation(.high)
@@ -569,12 +590,12 @@ struct SpaceMapView: View {
                 .buttonStyle(.plain)
                 .popover(isPresented: $showStagedPopover, arrowEdge: .top) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Staged for Trash (\(vm.stagedNodes.count))")
+                        Text("Staged for Trash (\(stagedNodes.count))")
                             .font(.headline)
                         Divider()
                         ScrollView {
                             VStack(alignment: .leading, spacing: 6) {
-                                ForEach(vm.stagedNodes) { item in
+                                ForEach(stagedNodes) { item in
                                     HStack(spacing: 8) {
                                         Image(nsImage: AppIconCache.shared.icon(forFile: item.url.path))
                                             .resizable()
@@ -595,13 +616,13 @@ struct SpaceMapView: View {
                                         Text(item.sizeHuman)
                                             .font(.caption.monospacedDigit())
                                             .foregroundStyle(.secondary)
-                                        Button {
-                                            vm.unstage(item.url)
-                                        } label: {
-                                            Image(systemName: "xmark.circle.fill")
-                                                .foregroundStyle(.secondary)
+                                        ActionIconButton(
+                                            systemImage: "xmark.circle.fill",
+                                            tooltip: "Remove from Collector",
+                                            tint: .secondary
+                                        ) {
+                                            onUnstage(item.url)
                                         }
-                                        .buttonStyle(.plain)
                                     }
                                 }
                             }
@@ -615,7 +636,7 @@ struct SpaceMapView: View {
                 Spacer()
 
                 Button("Clear") {
-                    vm.clearStaged()
+                    onClear()
                 }
                 .buttonStyle(.plain)
                 .font(.caption.weight(.semibold))
@@ -625,7 +646,7 @@ struct SpaceMapView: View {
                 .background(Capsule().fill(MacHealthPalette.elevatedSubsurface(for: scheme)))
 
                 Button {
-                    vm.showCollectorSheet = true
+                    onReviewTrash()
                 } label: {
                     Label("Review & Trash", systemImage: "trash")
                 }
@@ -724,7 +745,7 @@ struct SpaceMapView: View {
         .dropDestination(for: String.self) { items, _ in
             var stagedAny = false
             for path in items {
-                if vm.stageByPath(path) == nil {
+                if onStagePath(path) {
                     stagedAny = true
                 }
             }
@@ -732,6 +753,21 @@ struct SpaceMapView: View {
         } isTargeted: { targeted in
             withAnimation(.easeInOut(duration: 0.15)) {
                 isDropTargeted = targeted
+            }
+        }
+        .onDisappear {
+            glowTask?.cancel()
+            glowTask = nil
+        }
+        .onChange(of: stagedNodes.count) { oldCount, newCount in
+            if newCount == 0 {
+                showStagedPopover = false
+            }
+
+            if newCount > oldCount {
+                triggerAddGlowSweep()
+            } else if oldCount > 0 && newCount == 0 {
+                triggerClearSweep()
             }
         }
     }
@@ -776,17 +812,6 @@ struct SpaceMapView: View {
             }
         }
     }
-
-    private func pickCustomFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.prompt = "Scan Folder"
-        if panel.runModal() == .OK, let url = panel.url {
-            vm.startScan(scope: .custom(url))
-        }
-    }
 }
 
 private struct SpaceMapItemRow: View {
@@ -829,53 +854,46 @@ private struct SpaceMapItemRow: View {
 
                 Spacer(minLength: 8)
 
-                if !node.isProtected {
-                    Button {
-                        onAskAdvisor()
-                    } label: {
-                        Image(systemName: "sparkles")
-                            .font(.caption)
-                            .foregroundStyle(AppTab.spaceMap.accent)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Quick Ask Gemini Advisor (Detective Mode)")
+                HStack(spacing: 4) {
+                    if !node.isProtected {
+                        ActionIconButton(
+                            systemImage: "sparkles",
+                            tooltip: "Ask Gemini Advisor",
+                            tint: AppTab.spaceMap.accent,
+                            action: onAskAdvisor
+                        )
 
-                    Button {
-                        onAttachAdvisor()
-                    } label: {
-                        Image(systemName: "plus.bubble")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        ActionIconButton(
+                            systemImage: "plus.bubble",
+                            tooltip: "Attach to Advisor Chat",
+                            tint: .secondary,
+                            action: onAttachAdvisor
+                        )
                     }
-                    .buttonStyle(.plain)
-                    .help("Attach to Advisor (ask your own question)")
-                }
 
-                Button {
-                    onReveal()
-                } label: {
-                    Image(systemName: "folder")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .help("Reveal in Finder")
+                    ActionIconButton(
+                        systemImage: "folder",
+                        tooltip: "Show in Finder",
+                        tint: .secondary,
+                        action: onReveal
+                    )
 
-                if node.isProtected {
-                    Image(systemName: "lock.shield.fill")
-                        .font(.callout)
-                        .foregroundStyle(AppTab.vault.accent)
-                        .help(node.protectionReason ?? "Protected Vault")
-                } else {
-                    Button {
-                        onToggleStage()
-                    } label: {
-                        Image(systemName: isStaged ? "checkmark.circle.fill" : "plus")
-                            .font(.callout.weight(.semibold))
-                            .foregroundStyle(isStaged ? AppTab.vault.accent : .secondary)
+                    if node.isProtected {
+                        Image(systemName: "lock.shield.fill")
+                            .font(.callout)
+                            .foregroundStyle(AppTab.vault.accent)
+                            .frame(width: 24, height: 24)
+                            .contentShape(Circle())
+                            .instantTooltip(node.protectionReason ?? "Protected Vault (cannot delete)")
+                    } else {
+                        ActionIconButton(
+                            systemImage: isStaged ? "checkmark.circle.fill" : "plus",
+                            tooltip: isStaged ? "Remove from Collector" : "Add to Collector",
+                            tint: isStaged ? AppTab.vault.accent : .secondary,
+                            iconFont: .callout.weight(.semibold),
+                            action: onToggleStage
+                        )
                     }
-                    .buttonStyle(.plain)
-                    .help(isStaged ? "Remove from Collector" : "Stage in Collector")
                 }
             }
 
@@ -934,7 +952,28 @@ private struct SpaceMapItemRow: View {
         if node.isProtected {
             rowContent
         } else {
-            rowContent.draggable(node.url.path)
+            rowContent.draggable(node.url.path) {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(swatchColor)
+                        .frame(width: 8, height: 8)
+                    Text(node.name)
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Text(node.sizeHuman)
+                        .font(.caption2.weight(.medium).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .frame(maxWidth: 260)
+                .background(
+                    Capsule()
+                        .fill(.ultraThinMaterial)
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.28), lineWidth: 1))
+                )
+            }
         }
     }
 }

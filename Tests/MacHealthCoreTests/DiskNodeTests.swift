@@ -55,3 +55,29 @@ import Testing
     #expect(updated?.sizeBytes == 0)
     #expect(updated?.children.isEmpty == true)
 }
+
+@Test func shallowDiskNodeEqualityAndMutatorRevisionUpdate() {
+    let rev = UUID()
+    let child = DiskNode(
+        name: "child.bin", url: URL(fileURLWithPath: "/tmp/root/child.bin"),
+        sizeBytes: 250, isDirectory: false, isPackage: false,
+        isProtected: false, protectionReason: nil, fileCount: 1, children: []
+    )
+    let rootA = DiskNode(
+        name: "root", url: URL(fileURLWithPath: "/tmp/root"),
+        sizeBytes: 250, isDirectory: true, isPackage: false,
+        isProtected: false, protectionReason: nil, fileCount: 1, children: [child],
+        revision: rev
+    )
+    let rootB = DiskNode(
+        name: "root", url: URL(fileURLWithPath: "/tmp/root"),
+        sizeBytes: 250, isDirectory: true, isPackage: false,
+        isProtected: false, protectionReason: nil, fileCount: 1, children: [child],
+        revision: rev
+    )
+    #expect(rootA == rootB)
+    #expect(rootA.hashValue == rootB.hashValue)
+
+    let mutated = DiskTreeMutator.removing(urls: [child.url], from: rootA)
+    #expect(mutated != rootA)
+}

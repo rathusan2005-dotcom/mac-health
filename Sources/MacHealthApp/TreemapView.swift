@@ -20,7 +20,15 @@ struct TreemapView: View {
         if let subNode = hoveredSubTile?.node { return subNode }
         if let parentNode = hoveredParentTile?.node { return parentNode }
         guard let id = hoveredNodeID else { return nil }
-        return findNode(id: id, in: root)
+        for tile in cachedTiles {
+            if let node = tile.node, node.id == id {
+                return node
+            }
+            if let subMatch = tile.subTiles.first(where: { $0.node?.id == id })?.node {
+                return subMatch
+            }
+        }
+        return root.children.first(where: { $0.id == id })
     }
 
     private var activeHoveredOther: TreemapTile? {
@@ -207,7 +215,9 @@ struct TreemapView: View {
 
             if let node = tile.node, !node.isProtected, !hasNested {
                 baseCard
-                    .draggable(node.url.path)
+                    .draggable(node.url.path) {
+                        compactDragPreview(name: node.name, sizeHuman: node.sizeHuman, color: baseColor)
+                    }
                     .padding(.leading, x)
                     .padding(.top, y)
                     .zIndex(isLeafHover ? 2 : 0)
@@ -296,7 +306,13 @@ struct TreemapView: View {
 
             if let node = sub.node, !node.isProtected {
                 innerCard
-                    .draggable(node.url.path)
+                    .draggable(node.url.path) {
+                        compactDragPreview(
+                            name: node.name,
+                            sizeHuman: node.sizeHuman,
+                            color: TreemapPalette.color(at: parentTile.colorIndex)
+                        )
+                    }
                     .padding(.leading, relX)
                     .padding(.top, relY)
                     .zIndex(subHovered ? 3 : 1)
@@ -369,6 +385,29 @@ struct TreemapView: View {
         .frame(maxWidth: size.width, maxHeight: size.height, alignment: .bottomTrailing)
     }
 
+    private func compactDragPreview(name: String, sizeHuman: String, color: Color) -> some View {
+        HStack(spacing: 8) {
+            Circle()
+                .fill(color)
+                .frame(width: 8, height: 8)
+            Text(name)
+                .font(.caption.weight(.semibold))
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Text(sizeHuman)
+                .font(.caption2.weight(.medium).monospacedDigit())
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .frame(maxWidth: 260)
+        .background(
+            Capsule()
+                .fill(.ultraThinMaterial)
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.28), lineWidth: 1))
+        )
+    }
+
     private func otherTooltip(for other: TreemapTile, in size: CGSize) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("\(other.otherCount) smaller items · \(DiskNode.formatBytes(other.sizeBytes))")
@@ -387,15 +426,5 @@ struct TreemapView: View {
         )
         .padding(12)
         .frame(maxWidth: size.width, maxHeight: size.height, alignment: .bottomTrailing)
-    }
-
-    private func findNode(id: URL, in node: DiskNode) -> DiskNode? {
-        if node.id == id { return node }
-        for child in node.children {
-            if let found = findNode(id: id, in: child) {
-                return found
-            }
-        }
-        return nil
     }
 }

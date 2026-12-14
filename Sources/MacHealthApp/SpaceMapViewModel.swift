@@ -15,6 +15,7 @@ final class SpaceMapViewModel {
     var zoomStack: [DiskNode] = []
     var hoveredNodeID: URL?
     var stagedNodes: [DiskNode] = []
+    private(set) var stagedPaths: Set<String> = []
 
     var isScanning = false
     var progress: ScanProgress?
@@ -125,8 +126,7 @@ final class SpaceMapViewModel {
     }
 
     func isStaged(_ url: URL) -> Bool {
-        let target = url.standardizedFileURL.path
-        return stagedNodes.contains { $0.url.standardizedFileURL.path == target }
+        stagedPaths.contains(Self.normalizedPath(url.path))
     }
 
     func stage(_ node: DiskNode) {
@@ -152,14 +152,16 @@ final class SpaceMapViewModel {
             Self.isAncestor(targetComponents, of: existing.url.standardizedFileURL.pathComponents)
         }
         stagedNodes.append(node)
+        syncStagedPaths()
     }
 
     @discardableResult
     func stageByPath(_ path: String) -> String? {
         let expanded = (path as NSString).expandingTildeInPath
         let targetURL = URL(fileURLWithPath: expanded).standardizedFileURL
-        let targetPath = targetURL.path
-        if let root = rootNode, let match = findNode(path: targetPath, in: root) {
+        let targetPath = Self.normalizedPath(targetURL.path)
+
+        if let match = findNodeQuickly(path: targetPath) {
             if match.isProtected {
                 let msg = "Protected Vault: \(match.protectionReason ?? match.name) cannot be staged."
                 errorMessage = msg
@@ -202,7 +204,7 @@ final class SpaceMapViewModel {
                 let measured = Self.measureDirectorySize(at: targetURL)
                 await MainActor.run { [weak self] in
                     guard let self,
-                          let idx = self.stagedNodes.firstIndex(where: { $0.url.standardizedFileURL.path == targetPath })
+                          let idx = self.stagedNodes.firstIndex(where: { Self.normalizedPath($0.url.path) == targetPath })
                     else { return }
                     let current = self.stagedNodes[idx]
                     self.stagedNodes[idx] = DiskNode(
@@ -216,6 +218,7 @@ final class SpaceMapViewModel {
                         fileCount: current.fileCount,
                         children: current.children
                     )
+                    self.syncStagedPaths()
                 }
             }
         }
@@ -244,12 +247,14 @@ final class SpaceMapViewModel {
     }
 
     func unstage(_ id: URL) {
-        let target = id.standardizedFileURL.path
-        stagedNodes.removeAll { $0.url.standardizedFileURL.path == target }
+        let target = Self.normalizedPath(id.path)
+        stagedNodes.removeAll { Self.normalizedPath($0.url.path) == target }
+        syncStagedPaths()
     }
 
     func clearStaged() {
         stagedNodes.removeAll()
+        syncStagedPaths()
     }
 
     func confirmTrashStaged() async {
@@ -263,6 +268,7 @@ final class SpaceMapViewModel {
         if !result.trashedURLs.isEmpty {
             let trashedPaths = Set(result.trashedURLs.map { $0.standardizedFileURL.path })
             stagedNodes.removeAll { trashedPaths.contains($0.url.standardizedFileURL.path) }
+            syncStagedPaths()
 
             if let root = rootNode {
                 let updatedRoot = DiskTreeMutator.removing(urls: Set(result.trashedURLs), from: root)
@@ -302,16 +308,52 @@ final class SpaceMapViewModel {
         zoomStack = rebuilt
     }
 
-    private func findNode(path: String, in node: DiskNode) -> DiskNode? {
-        if node.url.standardizedFileURL.path == path {
+    private func syncStagedPaths() {
+        stagedPaths = Set(stagedNodes.map { Self.normalizedPath($0.url.path) })
+    }
+
+    private func findNodeQuickly(path targetPath: String) -> DiskNode? {
+        if let current = currentNode {
+            if Self.normalizedPath(current.url.path) == targetPath {
+                return current
+            }
+            for child in current.children {
+                if Self.normalizedPath(child.url.path) == targetPath {
+                    return child
+                }
+                for grandChild in child.children where Self.normalizedPath(grandChild.url.path) == targetPath {
+                    return grandChild
+                }
+            }
+        }
+        guard let root = rootNode else { return nil }
+        return findNode(path: targetPath, in: root)
+    }
+
+    private func findNode(path targetPath: String, in node: DiskNode) -> DiskNode? {
+        let nodePath = Self.normalizedPath(node.url.path)
+        if nodePath == targetPath {
             return node
         }
+        guard node.isDirectory, !node.children.isEmpty else {
+            return nil
+        }
+        if nodePath != "/", !targetPath.hasPrefix(nodePath + "/") {
+            return nil
+        }
         for child in node.children {
-            if let found = findNode(path: path, in: child) {
+            if let found = findNode(path: targetPath, in: child) {
                 return found
             }
         }
         return nil
+    }
+
+    private nonisolated static func normalizedPath(_ path: String) -> String {
+        if path.count > 1, path.hasSuffix("/") {
+            return String(path.dropLast())
+        }
+        return path
     }
 
     private static func isAncestor(_ ancestor: [String], of descendant: [String]) -> Bool {

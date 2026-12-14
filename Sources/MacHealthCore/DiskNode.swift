@@ -2,6 +2,7 @@ import Foundation
 
 public struct DiskNode: Identifiable, Hashable, Sendable {
     public var id: URL { url }
+    public let revision: UUID
     public let name: String
     public let url: URL
     public let sizeBytes: Int64
@@ -21,8 +22,10 @@ public struct DiskNode: Identifiable, Hashable, Sendable {
         isProtected: Bool,
         protectionReason: String?,
         fileCount: Int,
-        children: [DiskNode]
+        children: [DiskNode],
+        revision: UUID = UUID()
     ) {
+        self.revision = revision
         self.name = name
         self.url = url
         self.sizeBytes = sizeBytes
@@ -32,6 +35,20 @@ public struct DiskNode: Identifiable, Hashable, Sendable {
         self.protectionReason = protectionReason
         self.fileCount = fileCount
         self.children = children
+    }
+
+    public static func == (lhs: DiskNode, rhs: DiskNode) -> Bool {
+        lhs.revision == rhs.revision &&
+            lhs.url == rhs.url &&
+            lhs.sizeBytes == rhs.sizeBytes &&
+            lhs.fileCount == rhs.fileCount &&
+            lhs.isProtected == rhs.isProtected &&
+            lhs.children.count == rhs.children.count
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(revision)
+        hasher.combine(url)
     }
 
     public var sizeHuman: String {

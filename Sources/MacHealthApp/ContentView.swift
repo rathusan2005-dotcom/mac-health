@@ -226,7 +226,7 @@ struct ContentView: View {
                     .buttonStyle(.plain)
                     .hoverScale(1.03)
                     .keyboardShortcut("j", modifiers: .command)
-                    .help("Toggle Gemini Advisor (⌘J)")
+                    .instantTooltip("Toggle Gemini Advisor (⌘J)")
 
                     let busy = selectedTab == .spaceMap ? spaceMapVM.isScanning : vm.isScanning
                     Button {
@@ -255,7 +255,7 @@ struct ContentView: View {
                     .buttonStyle(.plain)
                     .hoverScale(1.06)
                     .disabled(busy)
-                    .help(busy ? "Scanning…" : "Refresh")
+                    .instantTooltip(selectedTab == .spaceMap ? "Rescan Space Map" : "Refresh Health Audit")
                 }
             }
 
